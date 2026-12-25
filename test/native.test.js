@@ -112,7 +112,7 @@ test('Rust background program', parallel, async t => {
     await call('setSlot', 0);
     await dev.unplug();
     await until(async () => !(await api('GET', 'status')).connected);
-    assert.equal(events.at(-1).connected, false, 'the window is told');
+    await until(() => events.at(-1).connected === false); // the window is told, on a line of its own that may be a moment behind
     const again = new SimulatedKeyboard();
     await dev.plug(again);
     await until(() => again.live);
