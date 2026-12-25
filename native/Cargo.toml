@@ -1,0 +1,41 @@
+[package]
+name = "mewtility"
+version = "0.3.0"
+edition = "2021"
+description = "Unofficial driver for the AULA HERO 68 MINI"
+license = "MIT"
+repository = "https://github.com/joshsunblockedgames/mewtility"
+publish = false
+
+[lib]
+name = "mewtility"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mewtility"
+path = "src/bin/app.rs"
+
+[[bin]]
+name = "mewtility-setup"
+path = "src/bin/setup.rs"
+
+[dependencies]
+serde_json = "1"
+webview2-com = "0.33"
+windows = { version = "0.58", features = [
+  "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+  "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader",
+  "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT",
+  "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+# Small and quick: whole-program optimisation, no unwinding, no symbols.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 1
