@@ -1,5 +1,5 @@
 // Application state, and everything that talks to a keyboard.
-import { useEffect, useState } from 'htm/preact/standalone';
+import { useEffect, useLayoutEffect, useState } from 'htm/preact/standalone';
 import { Keyboard, Link, VENDOR_ID, REPORT_ID, FRAME, SLOTS, diffSlot } from '../core/protocol.js';
 import { Runtime } from '../core/runtime.js';
 import { SimulatedKeyboard, usageOf } from '../core/simulator.js';
@@ -19,7 +19,8 @@ const watchers = new Set();
 export function touch(patch) { if (patch) Object.assign(S, patch); watchers.forEach(f => f()); }
 export function useStore() {
   const [, set] = useState(0);
-  useEffect(() => { const f = () => set(n => n + 1); watchers.add(f); return () => watchers.delete(f); }, []);
+  // A layout effect runs as part of the first draw, so no change can slip in before it.
+  useLayoutEffect(() => { const f = () => set(n => n + 1); watchers.add(f); return () => watchers.delete(f); }, []);
   return S;
 }
 if (/^(127\.0\.0\.1|(mewtility\.)?localhost)$/.test(location.hostname)) window.mewtilityState = S; // for looking at from the console
