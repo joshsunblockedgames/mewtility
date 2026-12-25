@@ -17,7 +17,7 @@ function values(key) {
 /** Reads a shortcut the way Windows does. */
 const shortcut = file => JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `$l=(New-Object -ComObject WScript.Shell).CreateShortcut('${file}');@{target=$l.TargetPath;args=$l.Arguments;icon=$l.IconLocation}|ConvertTo-Json`], { encoding: 'utf8' }));
 function rig(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mewtility-setup-'));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mewtility-setup-'))); // the full name, not RUNNER~1
   const key = 'Software\\mewtility Test\\' + path.basename(dir);
   t.after(async () => { try { execFileSync('reg', ['delete', 'HKCU\\' + key, '/f'], { stdio: 'ignore' }); } catch {} await until(() => { try { fs.rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; } }, 8000); });
   const home = path.join(dir, 'Programs', 'mewtility');
