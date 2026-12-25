@@ -11,7 +11,7 @@ const ease = v => { v = clamp(v); return v * v * (3 - 2 * v); };
 const snap = v => { v = clamp(v) - 1; return 1 + 2.2 * v * v * v + 1.2 * v * v; };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
-const ACCENT = [255, 212, 92], RED = [255, 90, 80], CAP = [44, 47, 50], SIDE = [24, 26, 28];
+const ACCENT = [169, 143, 240], RED = [255, 90, 80], CAP = [44, 47, 50], SIDE = [24, 26, 28];
 
 // Where the camera stands: turn, tilt, place in the window (parts of its width and height), pixels per key.
 const POSES = {
@@ -77,7 +77,7 @@ export class Board3D {
         const i = TICK.indexOf(k.code), ring = Math.abs(Math.hypot(k.cx - 8, (k.cy - 2.5) * 1.3) - age * 15);
         const lit = i >= 0 ? ease((age - 0.45 - i * 0.05) / 0.2) : 0;
         const wave = still.matches ? 0 : clamp(1 - ring / 1.8) * clamp(1.2 - age);
-        return mix(mix(ACCENT.map(v => v * 0.09), ACCENT, lit), [255, 246, 214], wave);
+        return mix(mix(ACCENT.map(v => v * 0.09), ACCENT, lit), [238, 230, 255], wave);
       }
       default: return frame[k.pos];
     }

@@ -28,6 +28,36 @@ export const CATALOG = [
     ['Calc', media(0x192)], ['My PC', media(0x194)], ['Mail', media(0x18a)], ['Browser', media(0x223)]]],
   ['Mouse', '◧', [['Left', 0x01010100], ['Right', 0x01020100], ['Middle', 0x01030100], ['Back', 0x01040100], ['Forward', 0x01050100]]],
 ];
+const CODES = new Map(CATALOG.flatMap(([, , items]) => items));
+// A full-size keyboard to pick functions from, in three blocks. Each row lists catalogue names as
+// [name, width, height, shorter label]; a bare number is a gap.
+const row = (y, list) => { let x = 0; return list.flatMap(i => { if (typeof i === 'number') { x += i; return []; } const [name, w = 1, h = 1, label = name] = [].concat(i); x += w; return [{ name, label, value: CODES.get(name), x: x - w, y, w, h }]; }); };
+const block = (cols, rows) => ({ cols, keys: rows.flatMap((l, i) => row(i ? i + 0.25 : 0, l)) });
+const pad = n => ['Num ' + n, 1, 1, n];
+export const FULL_KEYBOARD = [
+  block(15, [
+    ['Esc', 1, 'F1', 'F2', 'F3', 'F4', 0.5, 'F5', 'F6', 'F7', 'F8', 0.5, 'F9', 'F10', 'F11', 'F12'],
+    ['` ~', ...'1234567890', '- _', '= +', ['Backspace', 2]],
+    [['Tab', 1.5], ...'QWERTYUIOP', '[ {', '] }', ['\\', 1.5]],
+    [['Caps', 1.75], ...'ASDFGHJKL', '; :', '\' "', ['Enter', 2.25]],
+    [['L-Shift', 2.25], ...'ZXCVBNM', ', <', '. >', '/ ?', ['R-Shift', 2.75]],
+    [['L-Ctrl', 1.25], ['L-Win', 1.25], ['L-Alt', 1.25], ['Spacebar', 6.25], ['AltGr', 1.25], ['R-Win', 1.25], ['Menu', 1.25], ['R-Ctrl', 1.25]],
+  ]),
+  block(3, [['Prt Sc', 'Scr Lk', 'Pause'], ['Ins', 'Home', 'Pg Up'], ['Del', 'End', 'Pg Dn'], [], [1, '↑'], ['←', '↓', '→']]),
+  block(4, [[], ['Num Lk', ['Num /', 1, 1, '/'], ['Num *', 1, 1, '*'], ['Num -', 1, 1, '-']], [pad('7'), pad('8'), pad('9'), ['Num +', 1, 2, '+']], [pad('4'), pad('5'), pad('6')],
+    [pad('1'), pad('2'), pad('3'), ['Num Ent', 1, 2, 'Enter']], [['Num 0', 2, 1, '0'], pad('.')]]),
+];
+/** What a full-size keyboard does not have. Macros are added where this is shown. */
+export const EXTRA_KEYS = [['Extra', [...fkeys.slice(12), ['ISO \\', CODES.get('ISO \\')], ['Fn 1', FN1], ['Fn 2', FN2], ['Nothing', NONE]]], ['Media', CATALOG[3][2]], ['Mouse', CATALOG[4][2]]];
+/** Other words people search for. */
+const WORDS = {
+  Esc: 'escape', Caps: 'caps lock', Spacebar: 'space', Ins: 'insert', Del: 'delete', 'Pg Up': 'page up', 'Pg Dn': 'page down', '↑': 'up arrow', '↓': 'down arrow', '←': 'left arrow', '→': 'right arrow',
+  'Prt Sc': 'print screen screenshot', 'Scr Lk': 'scroll lock', 'Num Lk': 'number lock', 'Num Ent': 'numpad enter', 'L-Win': 'windows left', 'R-Win': 'windows right', 'L-Ctrl': 'control left', 'R-Ctrl': 'control right', 'L-Shift': 'left', 'R-Shift': 'right',
+  AltGr: 'right alt', 'L-Alt': 'left', Menu: 'context', '- _': 'minus dash underscore', '= +': 'equals plus', '[ {': 'bracket', '] }': 'bracket', '\\': 'backslash', '; :': 'semicolon colon', '\' "': 'quote apostrophe', '` ~': 'backtick grave tilde', ', <': 'comma', '. >': 'period dot full stop', '/ ?': 'slash question',
+  Play: 'pause music', Stop: 'music', Previous: 'track song', Next: 'track song', Mute: 'sound volume', 'Vol +': 'volume up louder', 'Vol -': 'volume down quieter', 'Bright +': 'brightness up screen', 'Bright -': 'brightness down screen', Calc: 'calculator', 'My PC': 'computer explorer', Mail: 'email', Browser: 'web internet home',
+  Left: 'click mouse button', Right: 'click mouse button', Middle: 'click mouse button wheel', Back: 'mouse button 4', Forward: 'mouse button 5', Nothing: 'none off disable empty', 'Fn 1': 'function layer', 'Fn 2': 'function layer',
+};
+export const matches = (name, find) => `${name} ${WORDS[name] ?? ''}`.toLowerCase().includes(find);
 const NAMES = new Map(CATALOG.flatMap(([, , items]) => items.map(([n, v]) => [v >>> 0, n])));
 
 export function keyName(value) {

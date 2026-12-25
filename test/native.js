@@ -32,6 +32,14 @@ export function device(sim, name = `mewtility-sim-${process.pid}-${Math.random()
   box.plug = next => { box.sim = next ?? box.sim; return new Promise(r => server.listen(pipe, r)); };
   return box;
 }
+/** A pretend keyboard that can take 600 ms for its next answers, longer than the driver waits before it asks again. */
+export function slowKeyboard() {
+  const sim = new SimulatedKeyboard();
+  sim.slow = 0;
+  const on = sim.onReport.bind(sim);
+  sim.onReport = f => on(p => { if (sim.slow > 0) { sim.slow--; setTimeout(() => f(p), 600); } else f(p); });
+  return sim;
+}
 /** The pipe name the program derives from its data folder (native/src/ipc.rs). */
 async function pipeName(dir) {
   let h = 0xcbf29ce484222325n;

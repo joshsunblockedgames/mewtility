@@ -3,7 +3,9 @@
 :root {
   --bar: 0px;
   --rail: #111213; --page: #181a1b; --panel: #222426; --raised: rgba(175, 189, 203, .08); --pill: rgba(182, 196, 210, .16); --pill2: rgba(182, 196, 210, .24);
-  --line: #393d41; --well: #111214; --text: #e8ebed; --soft: #ccd1d6; --dim: #a2abb9; --accent: #ffd45c; --onaccent: #333; --red: #ff6b6b;
+  --line: #393d41; --well: #111214; --text: #e8ebed; --soft: #ccd1d6; --dim: #a2abb9; --red: #ff6b6b; --warn: #ffd45c;
+  /* The accent, lettering on top of it, and a shade of it that stays readable on the dark panels. web/accent.js changes these. */
+  --accent: #a98ff0; --onaccent: #17131f; --ink: #a98ff0; --tint: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 * { box-sizing: border-box; margin: 0; }
 html { background: var(--page); color: var(--soft); font: 400 16px/1.4 'Nunito Sans', system-ui, sans-serif; color-scheme: dark; }
@@ -11,12 +13,12 @@ body { min-height: 100vh; }
 button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .4; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 b { font-weight: 700; color: var(--text); }
 .btn { min-height: 40px; border-radius: 6px; padding: 0 14px; font-weight: 600; background: var(--pill); color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; text-decoration: none; }
 .btn:hover:not(:disabled) { background: var(--pill2); }
-.btn.yellow { background: var(--accent); color: var(--onaccent); }
-.btn.yellow:hover:not(:disabled) { background: #ffe08a; }
+.btn.primary { background: var(--accent); color: var(--onaccent); }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 80%, #fff); }
 .btn.red { background: #c93b3b; color: #fff; }
 .btn.red:hover { background: #dd4b4b; }
 .btn.small { min-height: 32px; font-size: 14px; padding: 0 12px; }

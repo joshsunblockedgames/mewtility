@@ -1,10 +1,10 @@
 // Actuation, Rapid Trigger, Remap, Advanced Keys, Macros and Quick Settings.
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'htm/preact/standalone';
-import { S, active, edit, setMacros, sharedTravel, toast, travelMax, useStore, useTravel } from './store.js';
-import { Board, Button, Count, Help, Icon, Note, Num, Panel, Row, SelectionBar, Slider, Switch, Toggle } from './ui.js';
+import { S, active, edit, setMacros, sharedTravel, toast, travelMax, useKeep, useStore, useTravel } from './store.js';
+import { Board, Button, Count, Help, Icon, Menu, Note, Num, Panel, Row, SelectionBar, Slider, Switch, Tabs, Toggle } from './ui.js';
 import { Explain } from './explain.js';
 import { BY_POS, KEYS } from '../core/layout.js';
-import { CATALOG, DEFAULT_KEYMAP, LAYOUT_ORDER, LAYOUT_PRESETS, keyName, usageFor } from '../core/keycodes.js';
+import { CATALOG, DEFAULT_KEYMAP, EXTRA_KEYS, FULL_KEYBOARD, LAYOUT_ORDER, LAYOUT_PRESETS, keyName, matches, usageFor } from '../core/keycodes.js';
 import { macroAction } from '../core/protocol.js';
 import { deadzoneCap } from '../core/keylogic.js';
 import { validAdvanced, newId } from '../core/profile.js';
@@ -32,8 +32,8 @@ export function Actuation() {
   useStore();
   const p = active();
   const n = S.sel.size;
-  return html`<${Board} tone="purple" unit=${41} face=${k => ({ top: mm(p.actuation[k]) })} /><${Count} what="actuation" />
-    <div class="head"><h2>Actuation Point <${Help}>How far a key travels before it counts as pressed. Lower reacts faster. Higher prevents accidental presses.<//></h2><${SelectionBar} /></div>
+  return html`<${Board} tone="purple" unit=${41} face=${k => ({ top: mm(p.actuation[k]) })} />
+    <div class="head"><div><h2>Actuation Point <${Help}>How far a key travels before it counts as pressed. Lower reacts faster. Higher prevents accidental presses.<//></h2><${Count} what="change their actuation point" /></div><${SelectionBar} /></div>
     <div class="cols three"><${Panel} title="Set Actuation Point" off=${!n} explain=${html`<${Explain} id="actuation" />`}><p>Set how far the selected keys have to go down before they count as pressed.</p><h4>Changing actuation point for<b>${n} ${n === 1 ? 'key' : 'keys'}</b></h4><${ActuationEditor} /><//>
     <${Feedback} /><${DeadZones} /></div>`;
 }
@@ -70,8 +70,8 @@ export function Rapid() {
   const on = KEYS.filter(k => p.rapid[k.pos].on);
   const any = shared(k => p.rapid[k].on, false).value;
   const deep = !p.continuous && on.some(k => p.actuation[k.pos] - 0.01 > deadzoneCap(travelMax(k.pos)));
-  return html`<${Board} unit=${41} face=${k => (p.rapid[k].on ? { on: true, top: mm(p.rapid[k].press), note: p.split ? mm(p.rapid[k].release) : null } : {})} /><${Count} what="Rapid Trigger" />
-    <div class="head"><h2>Rapid Trigger <${Help}>Presses and releases a key as soon as your finger changes direction.<//></h2><${SelectionBar} /></div>
+  return html`<${Board} unit=${41} face=${k => (p.rapid[k].on ? { on: true, top: mm(p.rapid[k].press), note: p.split ? mm(p.rapid[k].release) : null } : {})} />
+    <div class="head"><div><h2>Rapid Trigger <${Help}>Presses and releases a key as soon as your finger changes direction.<//></h2><${Count} what="change their Rapid Trigger" /></div><${SelectionBar} /></div>
     <div class="cols three"><${Panel} title="Enable Rapid Trigger" off=${!S.sel.size} explain=${html`<${Explain} id="rapid" />`} right=${html`<${RapidToggle} />`}><p>Lift a key a little and it is released. Push it down a little and it is pressed again. This starts once the key has passed the actuation point.</p><h4 class="inline">Enabled on <b>${on.length}</b> ${on.length === 1 ? 'key' : 'keys'}</h4><//>
     <${Panel} title="Rapid Trigger Sensitivity" off=${!S.sel.size || !any}><${RapidSensitivity} /><//>
     <${Panel} title="Continuous Rapid Trigger" off=${!on.length} explain=${html`<${Explain} id="continuous" />`} right=${html`<${Toggle} label="Continuous Rapid Trigger" on=${p.continuous} onChange=${v => edit(q => { q.continuous = v; })} />`}><p>With this on, Rapid Trigger works until the key is all the way up. With this off, it stops at the actuation point.</p>
@@ -82,30 +82,33 @@ export function Quick() {
   const p = active();
   const n = S.sel.size;
   const any = shared(k => p.rapid[k].on, false).value;
-  return html`<${Board} unit=${41} tone=${p.tachyon ? 'plain' : 'rgb'} face=${k => ({ top: mm(p.actuation[k]), color: p.lighting.colors[k], note: p.rapid[k].on ? 'RT' : null })} /><${Count} what="actuation or Rapid Trigger" />
-    <div class="head"><h2>Quick Settings</h2><${SelectionBar} /></div>
+  return html`<${Board} unit=${41} tone=${p.tachyon ? 'plain' : 'rgb'} face=${k => ({ top: mm(p.actuation[k]), color: p.lighting.colors[k], note: p.rapid[k].on ? 'RT' : null })} />
+    <div class="head"><div><h2>Quick Settings</h2><${Count} what="change their actuation point or Rapid Trigger" /></div><${SelectionBar} /></div>
     <div class="cols three"><${Panel} title="Actuation Point" off=${!n} explain=${html`<${Explain} id="actuation" />`}><p>How far a key goes down before it counts as pressed.</p><${ActuationEditor} /><//>
     <${Panel} title="Rapid Trigger" off=${!n} explain=${html`<${Explain} id="rapid" />`} right=${html`<${RapidToggle} />`}><p>Releases a key and presses it again at any depth.</p><div class=${any ? '' : 'dim'} inert=${!any || undefined}><${RapidSensitivity} /></div><//>
     <${Panel} title="Tachyon Mode" explain=${html`<${Explain} id="tachyon" />`} right=${html`<${Toggle} label="Tachyon Mode" on=${p.tachyon} onChange=${v => edit(q => { q.tachyon = v; })} />`}><p>The lowest delay this keyboard can do. Switches the keyboard to 8000 Hz and turns its lights off while this profile is saved with it on.</p>${p.tachyon && html`<${Note}>Your lighting is kept and comes back when you turn this off.<//>`}<//></div>`;
 }
 
 // ---------- choosing a key function ----------
-export function Catalog({ onPick, draggable = true, macros = true }) {
+const MODIFIERS = [['Ctrl', 1 << 16], ['Shift', 2 << 16], ['Alt', 4 << 16], ['Win', 8 << 16]];
+/** Every key function, as a full-size keyboard or as a list to search. `now` is the function in use. */
+export function Catalog({ onPick, now, hint, draggable = true }) {
+  const box = useRef();
+  const [mode, setMode] = useState('keyboard');
   const [q, set] = useState('');
-  const [open, setOpen] = useState(new Set([0]));
   const [mods, setMods] = useState(0);
-  const groups = [...CATALOG, ...(macros ? [['Macros', 'M', S.macros.map((m, i) => [m.name, macroAction(i, 1, m.repeat ?? 1)])]] : [])];
-  const find = q.trim().toLowerCase();
+  useEffect(() => { if (mode === 'search') box.current.focus({ preventScroll: true }); }, [mode]);
   const value = v => (v >>> 24 === 0 && v ? (v | mods) >>> 0 : v);
-  return html`<div class="catalog"><label class="search"><${Icon} n="search" s="16" /><input placeholder="Search for a character" value=${q} onInput=${e => set(e.target.value)} /></label>
-    <div class="mods"><span>Combine with</span>${[['Ctrl', 1], ['Shift', 2], ['Alt', 4], ['Win', 8]].map(([n, b]) => html`<button type="button" aria-pressed=${!!(mods & (b << 16))} onClick=${() => setMods(mods ^ (b << 16))}>${n}</button>`)}</div>
-    ${groups.map(([name, mark, items], i) => {
-      const list = find ? items.filter(([n]) => n.toLowerCase().includes(find)) : items;
-      if (find && !list.length) return null;
-      const show = find || open.has(i);
-      return html`<div class="group"><button type="button" class="grouphead" aria-expanded=${!!show} onClick=${() => { const n = new Set(open); n.has(i) ? n.delete(i) : n.add(i); setOpen(n); }}><b>${mark}</b>${name}<${Icon} n=${show ? 'up' : 'down'} s="18" /></button>
-        ${show && html`<div class="tiles">${list.map(([n, v]) => html`<button type="button" class="tile" draggable=${draggable} onDragStart=${e => e.dataTransfer.setData('text/plain', JSON.stringify({ value: value(v) }))} onClick=${() => onPick(value(v))}>${n}</button>`)}${!list.length && html`<p>No macros yet. Create one on the Macros page.</p>`}</div>`}</div>`;
-    })}</div>`;
+  const macros = S.macros.map((m, i) => [m.name, macroAction(i, 1, m.repeat ?? 1)]);
+  const key = (name, code, label = name, at) => html`<button type="button" class=${`tile ${value(code) === now ? 'now' : ''} ${/^[↑↓←→]$/.test(label) ? 'arrow' : ''}`} style=${at} title=${label === name ? undefined : name} aria-label=${name} draggable=${draggable} onDragStart=${e => e.dataTransfer.setData('text/plain', JSON.stringify({ value: value(code) }))} onClick=${() => onPick(value(code))}>${label}</button>`;
+  const find = q.trim().toLowerCase();
+  const groups = [...CATALOG.map(([name, , items]) => [name, items]), ['Macros', macros]].map(([name, items]) => [name, items.filter(([n]) => matches(n, find))]).filter(([, items]) => items.length);
+  return html`<div class="catalog"><div class="picktop"><${Tabs} value=${mode} options=${[['keyboard', 'Keyboard'], ['search', 'Search']]} onChange=${setMode} />${hint && html`<p>${hint}</p>`}
+      <div class="mods"><span>Combine with</span>${MODIFIERS.map(([n, b]) => html`<button type="button" aria-pressed=${!!(mods & b)} onClick=${() => setMods(mods ^ b)}>${n}</button>`)}</div></div>
+    ${mode === 'keyboard' ? html`<div class="full">${FULL_KEYBOARD.map(({ cols, keys }) => html`<div class="block" style=${`--cols:${cols}`}>${keys.map(k => key(k.name, k.value, k.label, `--x:${k.x};--y:${k.y};--w:${k.w};--h:${k.h}`))}</div>`)}</div>
+      <div class="extras">${[...EXTRA_KEYS, ['Macros', macros]].map(([name, items]) => html`<div role="group" aria-label=${name}><h5>${name}</h5>${items.map(([n, v]) => key(n, v))}${!items.length && html`<p>None yet. Record one on the Macros page.</p>`}</div>`)}</div>`
+    : html`<label class="search"><${Icon} n="search" s="16" /><input ref=${box} placeholder="Search for a key, such as volume or F13" aria-label="Search for a key" value=${q} onInput=${e => set(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && find && groups.length) onPick(value(groups[0][1][0][1])); }} /></label>
+      <div class="found">${groups.map(([name, items]) => html`<h5>${name}</h5><div class="tiles">${items.map(([n, v]) => key(n, v))}</div>`)}${!groups.length && html`<p>Nothing is called "${q.trim()}".</p>`}</div>`}</div>`;
 }
 /** A slot that shows a key function and opens the list to change it. */
 export function FnSlot({ value, onChange, label }) {
@@ -113,13 +116,13 @@ export function FnSlot({ value, onChange, label }) {
   const ref = useRef();
   useEffect(() => { if (open) ref.current.showModal(); }, [open]);
   return html`<span class="fnslot"><button type="button" class=${'slot ' + (value ? 'full' : '')} aria-label=${label} onClick=${() => set(true)} onDragOver=${e => e.preventDefault()} onDrop=${e => { e.preventDefault(); try { onChange(JSON.parse(e.dataTransfer.getData('text/plain')).value ?? value); } catch { /* not a key */ } }} onContextMenu=${e => { e.preventDefault(); onChange(0); }}>${value ? macroLabel(value) : html`<${Icon} n="plus" s="18" />`}</button>
-    ${open && html`<dialog ref=${ref} class="picker" onClose=${() => set(false)} onClick=${e => { if (e.target === ref.current) ref.current.close(); }}><div><header><h3>${label}</h3><${Button} kind="small" onClick=${() => { onChange(0); ref.current.close(); }}>Clear<//></header><${Catalog} draggable=${false} onPick=${v => { onChange(v); ref.current.close(); }} /></div></dialog>`}</span>`;
+    ${open && html`<dialog ref=${ref} class="picker" onClose=${() => set(false)} onClick=${e => { if (e.target === ref.current) ref.current.close(); }}><div><header><h3>${label}</h3><${Button} kind="small" onClick=${() => { onChange(0); ref.current.close(); }}>Clear<//></header><${Catalog} now=${value} draggable=${false} onPick=${v => { onChange(v); ref.current.close(); }} /></div></dialog>`}</span>`;
 }
 
 // ---------- remap ----------
 export const LAYER_NAMES = ['Main Layer', 'Fn Layer 1', 'Fn Layer 2'];
 export const Layers = ({ value, onChange }) => html`<aside class="layers"><h4>Layers <${Explain} id="layers" /></h4>${LAYER_NAMES.map((n, i) => html`<button type="button" aria-pressed=${i === value} onClick=${() => onChange(i)}>${n}</button>`)}</aside>`;
-const PRESET_ART = { Default: 'keyboard', Function: 'F1-12', Dvorak: 'AOEUI', Colemak: 'ARSTD', Workman: 'ASHTG', 1337: '1337', ABC: 'ABC' };
+const PRESET_NOTES = { Default: 'As delivered', Function: 'F1 to F12 on the number row' };
 export function Remap() {
   useStore();
   const [layer, setLayer] = useState(0);
@@ -128,10 +131,9 @@ export function Remap() {
   const drop = (k, d) => { if (d.from !== undefined) edit(q => { const m = q.keymap[layer]; [m[k], m[d.from]] = [m[d.from], m[k]]; }); else assign([k], d.value); };
   const lost = layer === 0 && !Object.values(p.keymap[0]).includes(0x0d000000);
   return html`<div class="withlayers"><${Layers} value=${layer} onChange=${setLayer} /><${Board} unit=${46} tone="rgb" dragFrom=${k => ({ from: k })} onDropKey=${drop} onClear=${k => assign([k], DEFAULT_KEYMAP[layer][k])} face=${k => { const v = p.keymap[layer][k]; const own = v === DEFAULT_KEYMAP[layer][k]; return { label: own && layer !== 1 ? undefined : macroLabel(v), color: p.lighting.colors[k], on: !own, top: own ? null : keyLabel(k) }; }} /></div>
-    <div class="head"><h2>Remap <${Help}>Drag a function onto a key, or select keys and click a function. Right-click a key to reset it.<//></h2><${SelectionBar} /></div>
-    <div class="cols remap"><${Panel} title="Remap keys"><p>Drag a function from the right onto a key, or pick a preset below.</p><h4>Select a preset</h4><div class="presets">${LAYOUT_ORDER.map(n => html`<button type="button" onClick=${() => edit(q => { q.keymap[layer] = LAYOUT_PRESETS[n](); })}>${PRESET_ART[n] === 'keyboard' ? html`<${Icon} n="keyboard" s="22" />` : html`<b>${PRESET_ART[n]}</b>`}<span>${n}</span></button>`)}</div>
-      ${lost && html`<${Note} warn>No key opens Fn Layer 1 any more, so shortcuts such as F1 to F12 cannot be reached.<//>`}<//>
-    <${Panel}><${Catalog} onPick=${v => (S.sel.size ? assign(sel(), v) : toast('Select a key on the keyboard first, or drag this onto one.', true))} /><//></div>`;
+    <div class="head"><h2>Remap <${Help}>Drag a function onto a key, or select keys and click a function. Right-click a key to reset it.<//></h2><${SelectionBar}><${Menu} label="Layout presets" items=${LAYOUT_ORDER.map(n => ({ name: n, note: PRESET_NOTES[n], run: () => edit(q => { q.keymap[layer] = LAYOUT_PRESETS[n](); }) }))}><span class="selectlike">Layout presets <${Icon} n="down" s="18" /></span><//><//></div>
+    <div class="cols"><${Panel}>${lost && html`<${Note} warn>No key opens Fn Layer 1 any more, so shortcuts such as F1 to F12 cannot be reached.<//>`}
+      <${Catalog} hint="Drag a key up, or select keys above and click here." now=${S.sel.size === 1 ? p.keymap[layer][sel()[0]] : undefined} onPick=${v => (S.sel.size ? assign(sel(), v) : toast('Select a key on the keyboard first, or drag this onto one.', true))} /><//></div>`;
 }
 
 // ---------- advanced keys ----------
@@ -170,6 +172,7 @@ export function Advanced() {
   const p = active();
   const [draft, set] = useState(null); // {type, keys} while choosing keys, then the whole binding
   const list = p.advanced;
+  useKeep(draft);
   const owner = k => list.find(a => a.id !== draft?.id && a.keys.includes(k));
   const need = draft && TYPES[draft.type][3];
   const pick = k => {
@@ -184,9 +187,8 @@ export function Advanced() {
     set(null);
   };
   return html`<${Board} unit=${46} selected=${new Set(draft?.keys ?? [])} onPick=${pick} face=${k => { const a = list.find(x => x.keys.includes(k)); return a ? { on: true, top: a.type === 'RS' ? 'RS' : a.type } : {}; }} />
-    ${draft && !draft.id && html`<p class="count">Choose ${need === 1 ? 'a key' : draft.keys.length ? 'the second key' : 'the first of 2 keys'} on the keyboard</p>`}
-    <div class="head"><h2>Advanced Keys <${Help}>Advanced keys work on the Main Layer.<//></h2></div>
-    <div class="cols two">${draft ? html`<${Panel} title=${TYPES[draft.type][0]} explain=${html`<${Explain} id=${draft.type} />`} right=${html`<${Button} kind="small" onClick=${() => set(null)}>Cancel<//>`}><p>${TYPES[draft.type][2]}</p>${draft.id ? html`<${Editor} a=${draft} set=${set} /><footer><${Button} kind="yellow" onClick=${store}>${list.some(a => a.id === draft.id) ? 'Update binding' : 'Add binding'}<//></footer>` : html`<${Note}>Click ${need === 1 ? 'the key' : 'the two keys'} on the keyboard above.<//>`}<//>`
+    <div class="head"><div><h2>Advanced Keys <${Help}>Advanced keys work on the Main Layer.<//></h2>${draft && !draft.id && html`<p class="hint">Choose ${need === 1 ? 'a key' : draft.keys.length ? 'the second key' : 'the first of 2 keys'} on the keyboard above</p>`}</div></div>
+    <div class="cols two">${draft ? html`<${Panel} title=${TYPES[draft.type][0]} explain=${html`<${Explain} id=${draft.type} />`} right=${html`<${Button} kind="small" onClick=${() => set(null)}>Cancel<//>`}><p>${TYPES[draft.type][2]}</p>${draft.id ? html`<${Editor} a=${draft} set=${set} /><footer><${Button} kind="primary" onClick=${store}>${list.some(a => a.id === draft.id) ? 'Update binding' : 'Add binding'}<//></footer>` : html`<${Note}>Click ${need === 1 ? 'the key' : 'the two keys'} on the keyboard above.<//>`}<//>`
     : html`<${Panel} title="Add Advanced Key"><p>Choose what the key should do.</p><div class="types">${Object.entries(TYPES).map(([t, [n, i, d]]) => html`<div><button type="button" disabled=${list.length >= 40} onClick=${() => set({ type: t, keys: [] })}><${Icon} n=${i} s="26" /><span><b>${n}</b>${d}</span></button><${Explain} id=${t} /></div>`)}</div><//>`}
     <${Panel} title=${html`Active Advanced Keys <span class="pill">${list.length} / 40</span>`}>${list.length ? html`<ul class="bindings">${list.map(a => html`<li><${Icon} n=${TYPES[a.type][1]} s="22" /><button type="button" onClick=${() => set(structuredClone(a))}><b>${a.keys.map(keyLabel).join(' + ')}</b><span>${TYPES[a.type][0]}: ${summary(a)}</span></button><button type="button" class="iconbtn" aria-label=${`Remove ${TYPES[a.type][0]} on ${a.keys.map(keyLabel).join(' and ')}`} onClick=${() => { edit(q => { q.advanced = q.advanced.filter(x => x.id !== a.id); }); if (draft?.id === a.id) set(null); }}><${Icon} n="trash" s="18" /></button></li>`)}</ul>` : html`<p class="empty">No advanced keys yet.</p>`}<//></div>`;
 }
@@ -231,6 +233,7 @@ export function Macros() {
   const [at, setAt] = useState(0);
   const [rec, setRec] = useState(false);
   const last = useRef(0);
+  useKeep(rec);
   const m = S.macros[at];
   useLayoutEffect(() => { // attach before the next key can be pressed
     if (!rec) return undefined;
@@ -259,7 +262,7 @@ export function Macros() {
   return html`<div class="head top"><h2>Macros <${Help}>Macros are stored on the keyboard and shared by all its profiles.<//></h2><${Button} kind="small" icon="plus" disabled=${S.macros.length >= 16} onClick=${() => { setMacros(l => l.push({ name: `Macro ${l.length + 1}`, repeat: 1, steps: [] })); setAt(S.macros.length - 1); }}>New Macro<//></div>
     ${S.macros.length ? html`<div class="cols macros"><${Panel} title="Your macros"><div class="list">${S.macros.map((x, i) => html`<button type="button" aria-pressed=${i === at} onClick=${() => { setRec(false); setAt(i); }}><b>${x.name}</b><span>${x.steps.length} steps</span></button>`)}</div><//>
       ${m && html`<${Panel}><div class="macrohead"><label class="text"><input aria-label="Macro name" maxlength="20" value=${m.name} onInput=${e => change(x => { x.name = e.target.value; })} /></label><${Row} label="Play"><${Num} label="Times to play" value=${m.repeat ?? 1} min=${1} max=${255} step=${1} digits=${0} unit="times" onChange=${v => change(x => { x.repeat = v; })} /><//>
-        <${Button} kind=${rec ? 'red' : 'yellow'} onClick=${() => { last.current = 0; setRec(!rec); }}>${rec ? 'Stop recording' : 'Record'}<//><${Button} icon="trash" onClick=${remove}>Delete<//></div>
+        <${Button} kind=${rec ? 'red' : 'primary'} onClick=${() => { last.current = 0; setRec(!rec); }}>${rec ? 'Stop recording' : 'Record'}<//><${Button} icon="trash" onClick=${remove}>Delete<//></div>
         ${rec && html`<${Note}>Type now. Every key goes into the macro until you click Stop recording.<//>`}
         ${m.steps.length ? html`<ol class="steps">${m.steps.map((s, i) => html`<li><span class=${s.up ? 'rel' : 'prs'}>${s.up ? 'Release' : 'Press'}</span><b>${stepName(s)}</b><${Num} label="Wait before this step" value=${s.delay} min=${0} max=${60000} step=${1} digits=${0} unit="ms before" onChange=${v => change(x => { x.steps[i].delay = v; })} /><button type="button" class="iconbtn" aria-label="Remove step" onClick=${() => change(x => { x.steps.splice(i, 1); })}><${Icon} n="x" s="16" /></button></li>`)}</ol>` : !rec && html`<p class="empty">This macro is empty. Click Record and type what it should do.</p>`}
         <${Note}>To use a macro, open Remap and drag it from the Macros group onto a key.<//><//>`}</div>` : html`<${Panel}><div class="blank"><${Icon} n="macro" s="40" /><h3>Record a series of key presses</h3><p>Then put it on any key from the Remap page. The keyboard plays it by itself, on any computer.</p></div><//>`}`;

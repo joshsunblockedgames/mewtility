@@ -3,6 +3,7 @@
 //   [5] data length  [6..61] data  [62] checksum = 255 - ((9 + sum of bytes 0..61) mod 256)
 // Reads use the write command with bit 7 set. The keyboard answers by echoing the header.
 // See PROTOCOL.md for where each fact comes from and what is still unproven on a MINI.
+import { modelName } from './models.js';
 import { POSITIONS } from './layout.js';
 
 export const VENDOR_ID = 0x372e;
@@ -12,15 +13,6 @@ export const SLOTS = 3;
 /** Asking for more than nine keys' travel in one packet has restarted a real keyboard. */
 export const MAX_TRAVEL_KEYS = 9;
 
-export const MODELS = {
-  '11000000000f': 'HERO 68 MINI',
-  110000000003: 'HERO 68 HE',
-  110000000014: 'HERO 68 AIR',
-  110000000015: 'WIN 68 HE Ultra',
-  '11000000001a': 'HERO 68 HE NEO',
-  120000000001: 'HERO 68 HE wireless',
-  140000000003: 'HERO 68 HE wireless',
-};
 export const POLLING = { 1000: 0, 500: 1, 250: 2, 125: 3, 8000: 4, 4000: 5, 2000: 6 };
 export const POLLING_HZ = Object.fromEntries(Object.entries(POLLING).map(([hz, v]) => [v, +hz]));
 const SWITCH_TRAVEL = { 0: 4, 2: 3.7, 6: 3.7, 7: 3.5, 10: 3.5, 18: 3.5, 25: 2.8, 27: 3.3, 28: 3, 32: 3, 34: 3.5, 40: 3, 60: 3.3, 63: 3.3 };
@@ -96,14 +88,16 @@ export class Link {
     this.queue = result.catch(() => {});
     return result;
   }
-  transact(p, { timeout = 500, tries = 3 } = {}) {
+  /** `keyed` is for answers that start with the key asked about. A slow keyboard can answer a repeated
+   *  question twice, and the second answer must not pass for the one to the next question. */
+  transact(p, { timeout = 500, tries = 3, keyed = false } = {}) {
     assertSafe(p);
     return this.run(async () => {
       for (let t = 0; t < tries && !this.closed; t++) {
         let timer;
         const reply = new Promise(resolve => {
           timer = setTimeout(() => { this.waiter = null; resolve(null); }, timeout);
-          this.waiter = { resolve, match: r => matches(p, r) };
+          this.waiter = { resolve, match: r => matches(p, r) && (!keyed || (r[6] === p[6] && r[7] === p[7])) };
         });
         await this.pipe.send(p);
         const r = await reply;
@@ -157,7 +151,7 @@ export class Keyboard {
     const ap = (await this.ask(0x82, 8))[0];
     const bits = (await this.ask(0x82, 4))[1];
     this.unit = (ap || rt || 10) / 1000;
-    this.model = MODELS[id];
+    this.model = modelName(id);
     this.identity = {
       id, model: this.model ?? 'Unknown keyboard', supported: !!this.model,
       firmware: (fw[1] << 8 | fw[0]).toString(16).padStart(4, '0'), unit: this.unit,
@@ -172,7 +166,7 @@ export class Keyboard {
   async records(cmd, sub, positions, perPacket, size, decode) {
     const out = {};
     for (const part of chunk(positions, perPacket)) {
-      const d = await this.ask(cmd, sub, part.flatMap(u16));
+      const d = await this.ask(cmd, sub, part.flatMap(u16), { keyed: true });
       part.forEach((p, i) => {
         const r = d.slice(i * size, i * size + size);
         if (rd16(r, 0) !== p) throw new Error('The keyboard answered for a different key');

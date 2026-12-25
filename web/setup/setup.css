@@ -1,6 +1,7 @@
 :root { --bar: 38px; }
 html, body { height: 100%; overflow: hidden; }
 body { min-height: 0; user-select: none; font-size: 15px; }
+img { -webkit-user-drag: none; }
 #board { position: fixed; inset: 0; width: 100%; height: 100%; }
 #app { position: relative; height: 100%; display: flex; flex-direction: column; pointer-events: none; }
 #app > * { pointer-events: auto; }
@@ -19,7 +20,7 @@ footer .btn { min-width: 108px; min-height: 44px; }
 .options [role=radiogroup] { display: grid; gap: 8px; }
 .kind { position: relative; display: flex; gap: 12px; padding: 12px 14px; border-radius: 8px; background: rgba(34, 36, 38, .9); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: background .2s, box-shadow .2s; }
 .kind:hover { background: #2a2d2f; }
-.kind:has(:checked) { background: #2b2a24; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.kind:has(:checked) { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .kind em { font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--accent); margin-left: 6px; }
 .kind i { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 2px #7b838b; transition: box-shadow .2s cubic-bezier(.3, 1.6, .5, 1); }
 .kind :checked + i { box-shadow: inset 0 0 0 5.5px var(--accent); }

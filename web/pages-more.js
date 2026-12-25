@@ -1,7 +1,9 @@
 // Gamepad, My Profiles, Settings and Help.
 import { html, useEffect, useRef, useState } from 'htm/preact/standalone';
-import { S, activate, active, addProfile, api, attempt, download, edit, hold, localBackups, makeBackup, modal, onStatus, patchProfile, pickFile, placeOnboard, removeProfile, restoreBackup, setFacts, setPolling, setSetting, slotOf, toast, touch, travelMax, useStore, useTravel } from './store.js';
+import { S, activate, active, addProfile, api, attempt, download, edit, hold, localBackups, makeBackup, modal, onStatus, patchProfile, pickFile, placeOnboard, removeProfile, restoreBackup, setFacts, setPolling, setSetting, slotOf, toast, touch, travelMax, update, updateWaits, NATIVE, useKeep, useStore, useTravel } from './store.js';
 import { DOWNLOAD, LOGO, REPO } from './brand.js';
+import { ACCENTS, keepAccent } from './accent.js';
+import { SUPPORTED } from '../core/models.js';
 import { Badge, Board, Button, Help, Icon, Menu, Note, Panel, Param, PROFILE_ICONS, Row, Select, Tabs, Toggle } from './ui.js';
 import { AllTopics, Explain } from './explain.js';
 import { AXES, PAD_INPUTS, padReport, response } from '../core/gamepad.js';
@@ -19,8 +21,8 @@ const TURN = { Up: 0, '↑': 0, Right: 90, '→': 90, Down: 180, '↓': 180, Lef
 function PadIcon({ n }) {
   if (PAD_COLOR[n]) return html`<span class="pad face" style=${`--b:${PAD_COLOR[n]}`}>${n}</span>`;
   const stick = /^[LR]S/.test(n) ? n[0] : /^[LR]3$/.test(n) ? n[0] : null;
-  if (TURN[n] !== undefined) return html`<svg class="padicon" viewBox="0 0 28 28"><path d="M10 3h8v7h7v8h-7v7h-8v-7H3v-8h7z" fill="#8a939b" /><path d="M10 3h8v8l-4 3-4-3z" fill="#ffd45c" transform=${`rotate(${TURN[n]} 14 14)`} /></svg>`;
-  if (stick) return html`<svg class="padicon" viewBox="0 0 28 28"><circle cx="14" cy="14" r="9" fill="#8a939b" /><text x="14" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#1c1f22">${stick}</text>${n[1] === '3' ? html`<circle cx="14" cy="14" r="11.500" fill="none" stroke="#ffd45c" stroke-width="2.400" />` : html`<path d="M6.500 5.200a11.500 11.500 0 0 1 15 0" fill="none" stroke="#ffd45c" stroke-width="2.600" stroke-linecap="round" transform=${`rotate(${TURN[n[2]]} 14 14)`} />`}</svg>`;
+  if (TURN[n] !== undefined) return html`<svg class="padicon" viewBox="0 0 28 28"><path d="M10 3h8v7h7v8h-7v7h-8v-7H3v-8h7z" fill="#8a939b" /><path d="M10 3h8v8l-4 3-4-3z" fill="var(--ink)" transform=${`rotate(${TURN[n]} 14 14)`} /></svg>`;
+  if (stick) return html`<svg class="padicon" viewBox="0 0 28 28"><circle cx="14" cy="14" r="9" fill="#8a939b" /><text x="14" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#1c1f22">${stick}</text>${n[1] === '3' ? html`<circle cx="14" cy="14" r="11.500" fill="none" stroke="var(--ink)" stroke-width="2.400" />` : html`<path d="M6.500 5.200a11.500 11.500 0 0 1 15 0" fill="none" stroke="var(--ink)" stroke-width="2.600" stroke-linecap="round" transform=${`rotate(${TURN[n[2]]} 14 14)`} />`}</svg>`;
   const shape = { Start: 'M7 9h14M7 14h14M7 19h14', Back: 'M6 8h10v8H6zM12 16v4h10v-8h-6', Guide: 'M14 5a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9l10 10M19 9 9 19' }[n];
   return shape ? html`<svg class="padicon" viewBox="0 0 28 28"><path d=${shape} fill="none" stroke="#c9d0d6" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" /></svg>` : html`<span class="pad">${n}</span>`;
 }
@@ -65,14 +67,14 @@ function Curve({ g, set }) {
   };
   const pts = g.curve.map(([x, y]) => [10 + x * 280, 10 + (1 - y) * 200]);
   return html`<${Panel} title="Analog curve" explain=${html`<${Explain} id="curve" />`} right=${html`<${Button} kind="small" onClick=${() => set({ curve: [[0, 0], [1, 1]] })}>Reset<//>`}><p>How far you press against how strongly the stick moves. Double-click to add a point, right-click to remove one.</p>
-    <svg class="curve" viewBox="0 0 300 220" ref=${ref} onDblClick=${add} onPointerMove=${move} onPointerUp=${() => setAt(null)}>${[0, 1, 2, 3, 4].map(i => html`<path d=${`M10 ${10 + i * 50}H290M${10 + i * 70} 10V210`} stroke="#ffffff14" />`)}<polyline points=${pts.map(p => p.join()).join(' ')} fill="none" stroke="#ffd45c" stroke-width="2.500" />
-      ${pts.map(([x, y], i) => html`<circle cx=${x} cy=${y} r="7" tabindex="0" role="slider" aria-label=${`Point ${i + 1}`} aria-valuetext=${`${Math.round(g.curve[i][0] * 100)}% pressed gives ${Math.round(g.curve[i][1] * 100)}%`} fill="#222426" stroke="#ffd45c" stroke-width="2.500" onPointerDown=${e => { setAt(i); ref.current.setPointerCapture(e.pointerId); }} onKeyDown=${e => { const d = { ArrowUp: 0.02, ArrowDown: -0.02 }[e.key]; if (d) { e.preventDefault(); set({ curve: g.curve.map((p, j) => (j === i ? [p[0], Math.min(1, Math.max(0, p[1] + d))] : p)) }, 'curve'); } }} onContextMenu=${e => { e.preventDefault(); if (i && i < g.curve.length - 1) set({ curve: g.curve.filter((_, j) => j !== i) }); }} />`)}</svg><//>`;
+    <svg class="curve" viewBox="0 0 300 220" ref=${ref} onDblClick=${add} onPointerMove=${move} onPointerUp=${() => setAt(null)}>${[0, 1, 2, 3, 4].map(i => html`<path d=${`M10 ${10 + i * 50}H290M${10 + i * 70} 10V210`} stroke="#ffffff14" />`)}<polyline points=${pts.map(p => p.join()).join(' ')} fill="none" stroke="var(--ink)" stroke-width="2.500" />
+      ${pts.map(([x, y], i) => html`<circle cx=${x} cy=${y} r="7" tabindex="0" role="slider" aria-label=${`Point ${i + 1}`} aria-valuetext=${`${Math.round(g.curve[i][0] * 100)}% pressed gives ${Math.round(g.curve[i][1] * 100)}%`} fill="#222426" stroke="var(--ink)" stroke-width="2.500" onPointerDown=${e => { setAt(i); ref.current.setPointerCapture(e.pointerId); }} onKeyDown=${e => { const d = { ArrowUp: 0.02, ArrowDown: -0.02 }[e.key]; if (d) { e.preventDefault(); set({ curve: g.curve.map((p, j) => (j === i ? [p[0], Math.min(1, Math.max(0, p[1] + d))] : p)) }, 'curve'); } }} onContextMenu=${e => { e.preventDefault(); if (i && i < g.curve.length - 1) set({ curve: g.curve.filter((_, j) => j !== i) }); }} />`)}</svg><//>`;
 }
 function Tester({ g }) {
   const keys = Object.keys(g.bind).map(Number);
   const t = useTravel(keys);
   const r = padReport(g, t);
-  const stick = (x, y, n) => html`<div><svg viewBox="-55 -55 110 110" width="150"><circle r="50" fill="#16181a" stroke="#4a4e51" /><path d="M-50 0H50M0-50V50" stroke="#ffffff14" /><circle cx=${x / 32767 * 50} cy=${-y / 32767 * 50} r="8" fill="#ffd45c" /></svg><small>${n}</small></div>`;
+  const stick = (x, y, n) => html`<div><svg viewBox="-55 -55 110 110" width="150"><circle r="50" fill="#16181a" stroke="#4a4e51" /><path d="M-50 0H50M0-50V50" stroke="#ffffff14" /><circle cx=${x / 32767 * 50} cy=${-y / 32767 * 50} r="8" fill="var(--ink)" /></svg><small>${n}</small></div>`;
   const on = keys.filter(k => t[k] && (AXES.includes(g.bind[k]) ? response(g, t[k].mm) > 0 : t[k].pressed)).map(k => g.bind[k]);
   return html`<${Panel} title="Gamepad Tester"><p>${keys.length ? 'Press the keys you mapped. This shows what a game would receive.' : 'Map some keys on the Setup & Remap tab first.'}${keys.length > 9 ? ' Showing the first nine mapped keys.' : ''}</p><div class="tester">${stick(r.lx, r.ly, 'Left stick')}${stick(r.rx, r.ry, 'Right stick')}<div class="triggers">${[['LT', r.lt], ['RT', r.rt]].map(([n, v]) => html`<span><i style=${`height:${v / 2.55}%`} /></span><small>${n}</small>`)}</div><div class="padlist">${PAD_INPUTS.map(n => html`<span class=${on.includes(n) ? 'lit' : ''}><${PadIcon} n=${n} /></span>`)}</div></div><//>`;
 }
@@ -120,10 +122,53 @@ export function Profiles() {
 export function Settings() {
   useStore();
   const tab = S.settingsTab ?? 'keyboard';
-  return html`<div class="head top"><h2>Settings</h2><${Tabs} value=${tab} options=${[['keyboard', 'Keyboard'], ['service', 'Background Service'], ['check', 'Keyboard Check'], ['backups', 'Backups']]} onChange=${v => touch({ settingsTab: v })} /></div>
-    ${tab === 'keyboard' ? html`<${KeyboardSettings} />` : tab === 'service' ? html`<${ServiceSettings} />` : tab === 'check' ? html`<${CheckSettings} />` : html`<${BackupSettings} />`}`;
+  return html`<div class="head top"><h2>Settings</h2><${Tabs} value=${tab} options=${[['keyboard', 'Keyboard'], ['look', 'Appearance'], ['service', 'Background Service'], ['check', 'Keyboard Check'], ['backups', 'Backups'], NATIVE && ['updates', 'Updates']].filter(Boolean)} onChange=${v => touch({ settingsTab: v })} /></div>
+    ${tab === 'keyboard' ? html`<${KeyboardSettings} />` : tab === 'look' ? html`<${LookSettings} />` : tab === 'service' ? html`<${ServiceSettings} />` : tab === 'check' ? html`<${CheckSettings} />` : tab === 'updates' ? html`<${UpdateSettings} />` : html`<${BackupSettings} />`}`;
 }
 const Setting = ({ title, text, explain, children }) => html`<div class="setting"><div><h3>${title} ${explain}</h3><p>${text}</p></div>${children}</div>`;
+function LookSettings() {
+  const pick = hex => { keepAccent(hex); touch({ accent: hex }); };
+  const own = !ACCENTS.some(([, c]) => c === S.accent);
+  return html`<${Panel} class="settings"><p>This changes how mewtility looks on this PC. Your keyboard's own lights stay as they are.</p>
+    <${Setting} title="Accent colour" text="Used for buttons, switches, sliders and whatever is selected."><div class="accents">${ACCENTS.map(([n, c]) => html`<button type="button" style=${`--c:${c}`} title=${n} aria-label=${n} aria-pressed=${c === S.accent} onClick=${() => pick(c)} />`)}<label title="Your own colour" class=${own ? 'on' : ''} style=${`--c:${S.accent}`}><input type="color" aria-label="Your own colour" value=${S.accent} onInput=${e => pick(e.target.value)} /><${Icon} n="drop" s="16" /></label></div><//><//>`;
+}
+/** Release notes come as Markdown. Only headings, list items and plain lines are shown, as text. */
+const plain = t => t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '');
+function Notes({ text }) {
+  const out = [];
+  for (const l of text.split(/\r?\n/).map(x => x.trim())) {
+    if (!l || l.startsWith('>')) continue;
+    const item = /^[-*] (.*)/.exec(l);
+    const last = out.at(-1);
+    if (item) { if (last?.items) last.items.push(plain(item[1])); else out.push({ items: [plain(item[1])] }); } else out.push({ head: /^#+ |^\*\*[^*]+\*\*$/.test(l), text: plain(l.replace(/^#+ /, '')) });
+  }
+  return html`<div class="notes">${out.map(b => (b.items ? html`<ul>${b.items.map(i => html`<li>${i}</li>`)}</ul>` : b.head ? html`<h4>${b.text}</h4>` : html`<p>${b.text}</p>`))}</div>`;
+}
+function when(t) {
+  if (!t) return 'Not checked yet';
+  const d = new Date(t * 1000), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `Last checked ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString()} at ${time}`;
+}
+function UpdateSettings() {
+  const u = S.update;
+  if (!u) return null;
+  const busy = ['checking', 'downloading', 'installing'].includes(u.phase);
+  const [title, text] = {
+    checking: ['Checking for updates', 'Asking GitHub for the newest version.'],
+    downloading: [`Downloading mewtility ${u.version}`, `${u.percent}% done. You can keep using mewtility.`],
+    installing: [`Installing mewtility ${u.version}`, 'This window closes and opens again.'],
+    current: ['mewtility is up to date', when(u.last)],
+    failed: ['The update did not work', u.error],
+    found: [`mewtility ${u.version} is available`, u.installed ? `You have ${VERSION}.` : `You have ${VERSION}. This copy was not installed with setup, so it cannot update itself. Download the new version instead.`],
+    ready: [`mewtility ${u.version} is ready to install`, u.retry ? 'It did not install last time. Close other mewtility windows and try again.' : u.auto ? 'It installs when you close mewtility, or you can restart now.' : 'Restart mewtility to install it.'],
+  }[u.phase] ?? [`mewtility ${VERSION}`, when(u.last)];
+  return html`<${Panel} class="settings"><${Setting} title=${title} text=${text}><div class="selbar">${busy ? html`<i class="spin" />`
+      : updateWaits() ? (u.installed ? html`<${Button} kind="primary" onClick=${() => update('install')}>${u.phase === 'ready' ? 'Restart and update' : 'Update now'}<//>` : html`<a class="btn primary" href=${DOWNLOAD} target="_blank" rel="noreferrer">Open the download page</a>`)
+        : html`<${Button} onClick=${() => update('check')}>Check now<//>`}</div><//>
+    ${u.phase === 'downloading' && html`<div class="progress" role="progressbar" aria-label="Download" aria-valuenow=${u.percent}><i style=${`width:${u.percent}%`} /></div>`}
+    <${Setting} title="Update automatically" text="Asks GitHub once a day whether there is a new version, downloads it, and installs it when you close mewtility. If this is off, mewtility only goes online when you click Check now."><${Toggle} label="Update automatically" on=${u.auto} onChange=${v => update('auto', { on: v })} /><//>
+    ${u.notes && u.version && html`<div class="setting"><div><h3>What is new in ${u.version}</h3><${Notes} text=${u.notes} /></div></div>`}<//>`;
+}
 function KeyboardSettings() {
   const s = S.settings;
   const [busy, set] = useState(false);
@@ -134,6 +179,7 @@ function KeyboardSettings() {
     return () => { clearInterval(id); S.kb?.stopCalibration().catch(() => {}); };
   }, [cal]);
   const sw = (key, title, text, topic) => html`<${Setting} title=${title} text=${text} explain=${topic && html`<${Explain} id=${topic} />`}><${Toggle} label=${title} on=${s[key]} onChange=${v => setSetting(key, v)} /><//>`;
+  useKeep(cal);
   const poll = attempt(async hz => { set(true); try { await setPolling(+hz); toast(`Polling rate set to ${hz} Hz`); } finally { set(false); } });
   const times = [[2, '1 minute'], [6, '3 minutes'], [10, '5 minutes'], [20, '10 minutes'], [40, '20 minutes'], [60, '30 minutes'], [120, '60 minutes'], [0, 'Never']];
   if (!times.some(([v]) => v === s.sleep)) times.unshift([s.sleep, `${s.sleep / 2} minutes`]);
@@ -142,7 +188,7 @@ function KeyboardSettings() {
     <${Setting} title="Polling Rate" explain=${html`<${Explain} id="polling" />`} text="How often the keyboard reports to the computer. Lower it if the connection drops out. The keyboard disconnects for a moment when this changes."><${Select} label="Polling rate" value=${s.polling} options=${Object.keys(POLLING).map(Number).sort((a, b) => b - a).map(h => [h, `${h} Hz`])} onChange=${poll} /><//>
     <${Setting} title="Sleep Mode" text="How long without a key press before the keyboard turns its lights off."><${Select} label="Sleep after" value=${s.sleep} options=${times} onChange=${v => setSetting('sleep', v)} /><//>
     ${sw('debounce', 'Debounce Filter', 'Ignores unwanted key presses caused by keys bouncing when you release them.', 'debounce')}${sw('autoCalibrate', 'Automatic Calibration', 'Keeps adjusting to your switches while you type.', 'calibration')}${sw('winLock', 'Windows Key Lock', 'Turns the Windows key off, so it cannot interrupt a game.')}${sw('mac', 'Mac Mode', 'Uses the Mac order for the Windows and Alt keys.')}
-    <${Setting} title="Manual Calibration" explain=${html`<${Explain} id="calibration" />`} text=${cal === 'on' ? 'Press every key all the way down once, then click Finish.' : 'Measures the full travel of every key again. Do this if keys read the wrong depth. The old measurements cannot be restored.'}>${cal === 'on' ? html`<${Button} kind="yellow" onClick=${finish}>Finish<//>` : html`<${Button} onClick=${() => modal({ title: 'Calibrate the keyboard?', body: 'This replaces the measurements stored in the keyboard, and the old ones cannot be restored. You will need to press every key all the way down once.', yes: 'Start calibration', onYes: () => setCal('on') })}>Calibrate<//>`}<//>
+    <${Setting} title="Manual Calibration" explain=${html`<${Explain} id="calibration" />`} text=${cal === 'on' ? 'Press every key all the way down once, then click Finish.' : 'Measures the full travel of every key again. Do this if keys read the wrong depth. The old measurements cannot be restored.'}>${cal === 'on' ? html`<${Button} kind="primary" onClick=${finish}>Finish<//>` : html`<${Button} onClick=${() => modal({ title: 'Calibrate the keyboard?', body: 'This replaces the measurements stored in the keyboard, and the old ones cannot be restored. You will need to press every key all the way down once.', yes: 'Start calibration', onYes: () => setCal('on') })}>Calibrate<//>`}<//>
     ${busy && html`<div class="wait"><i class="spin" />Waiting for the keyboard to reconnect</div>`}<//>`;
 }
 function ServiceSettings() {
@@ -179,6 +225,7 @@ function CheckSettings() {
   const [run, setRun] = useState(null);
   const [live, setLive] = useState({});
   const held = useHeld();
+  useKeep(run);
   const [J, A, D] = ['KeyJ', 'KeyA', 'KeyD'].map(pos);
   /** Which of A and D the computer sees as pressed, when it is exactly one of them. */
   const heldNow = () => {
@@ -194,7 +241,7 @@ function CheckSettings() {
   const deeper = async () => { const r = await test('deeper', o => checkDeeperMode(S.kb, [A, D], heldNow, o)); if (r) { await setFacts({ deeper: r.deeper, rawBits: r.rawBits, deeperTested: true }); toast(r.deeper ? 'Your keyboard can run Rappy Snappy by itself.' : 'Your keyboard cannot compare depth itself, so the app does it.'); } };
   const f = S.facts;
   const id = S.identity;
-  return html`<${Panel} class="settings"><p>mewtility was built from published notes about this keyboard family, without a HERO 68 MINI to test on. These short tests answer what the notes leave open. Each one changes one or two keys and puts them back afterwards.</p>
+  return html`<${Panel} class="settings"><p>Support for the ${id.model} was built from published notes about its family, without one to test on. These short tests answer what the notes leave open. Each one changes one or two keys and puts them back afterwards.</p>
     ${S.kind === 'demo' && html`<${Note} warn>You are using the demo keyboard, so these results say nothing about a real one.<//>`}
     <${Setting} title="1. Identify and back up" text=${`${id.model}, firmware ${id.firmware}, ID ${id.id}. Supports ${id.advanced.join(', ')}.`}><span class="done"><${Icon} n="check" /> Done</span><//>
     <${Setting} title="2. Rapid Trigger order" text=${run === 'rapid' ? `Press J slowly all the way down, then let it rise slowly. ${live.done ?? 0} of 3 done.` : `Finds out which of the two Rapid Trigger distances is for pressing. Matters only with split sensitivity.${f.pressFirst === null ? '' : ` Result: ${f.pressFirst ? 'press' : 'release'} first.`}`}>${run === 'rapid' ? html`<b class="live">${(live.mm ?? 0).toFixed(2)} mm</b>` : html`<${Button} disabled=${!!run} onClick=${rapid}>${f.pressFirst === null ? 'Start' : 'Run again'}<//>`}<//>
@@ -214,12 +261,13 @@ function BackupSettings() {
 
 // ---------- help ----------
 export function HelpPage() {
-  const q = [['Do my settings work on another computer?', 'Yes, for everything stored on the keyboard: actuation, Rapid Trigger, dead zones, remaps, advanced keys, macros and static colours. Animated effects, Rappy Snappy, app switching and the gamepad need the mewtility app.'],
+  const q = [['Which keyboards does mewtility support?', `Only the ${SUPPORTED.join(' and the ')} so far. More keyboards are planned.`],
+    ['Do my settings work on another computer?', 'Yes, for everything stored on the keyboard: actuation, Rapid Trigger, dead zones, remaps, advanced keys, macros and static colours. Animated effects, Rappy Snappy, app switching and the gamepad need the mewtility app.'],
     ['Why do my changes not do anything yet?', 'Edits stay on screen until you click Save to keyboard. Undo with Ctrl+Z and redo with Ctrl+Y.'],
     ['Something went wrong. How do I go back?', 'Open Settings, then Backups, and restore the oldest one. It holds your keyboard as it was before mewtility.'],
     ['Can I use this in competitive games?', 'Actuation, Rapid Trigger and dead zones are common on magnetic keyboards. Snappy Tappy and Rappy Snappy are not allowed on Counter-Strike 2 official servers, and other games may have similar rules.'],
-    ['Can I use AULA\'s own software too?', 'Yes, but not at the same time. If you change something there, mewtility loads it the next time it connects.']];
+    ['Can I use my keyboard\'s original software too?', 'Yes, but not at the same time. If you change something there, mewtility loads it the next time it connects.']];
   return html`<div class="head top"><h2>Help</h2></div><${Panel} title="Settings explained"><${AllTopics} /><//><${Panel} class="settings">${q.map(([a, b]) => html`<details><summary>${a}<${Icon} n="down" s="18" /></summary><p>${b}</p></details>`)}<//>
-    <${Panel} title="About"><img class="logo" src=${LOGO} alt="mewtility" /><p>mewtility is unofficial. It is not made or approved by AULA or Wooting. Its layout follows Wooting's Wootility. The code, icons and keyboard drawing are its own.</p><p>The source code, new versions and <a href=${REPO + '/blob/main/THIRD-PARTY-NOTICES.md'} target="_blank" rel="noreferrer">licences of the parts it uses</a> are on <a href=${REPO} target="_blank" rel="noreferrer">GitHub</a>.</p><p>The keyboard's language was worked out by these projects:</p><ul class="credits"><li><a href="https://github.com/nadsuus/aula-hero-configurator" target="_blank" rel="noreferrer">nadsuus/aula-hero-configurator</a> (MIT)</li><li><a href="https://github.com/shizunavn/OpenAula" target="_blank" rel="noreferrer">shizunavn/OpenAula</a> (Apache-2.0)</li><li><a href="https://github.com/b9rnardo/aula-hero68-webdriver" target="_blank" rel="noreferrer">b9rnardo/aula-hero68-webdriver</a> (GPL-3.0, facts only)</li><li><a href="https://github.com/MeWeGo/hero68-config" target="_blank" rel="noreferrer">MeWeGo/hero68-config</a> (MIT)</li></ul><//>`;
+    <${Panel} title="About"><img class="logo" src=${LOGO} alt="mewtility" /><p>mewtility is unofficial. It is not made or approved by AULA or Wooting. Its layout follows Wooting's Wootility. The code, icons and keyboard drawing are its own.</p><p>The source code, new versions and <a href=${REPO + '/blob/main/THIRD-PARTY-NOTICES.md'} target="_blank" rel="noreferrer">licences of the parts it uses</a> are on <a href=${REPO} target="_blank" rel="noreferrer">GitHub</a>.</p><p>These projects worked out the language of the HERO 68 MINI:</p><ul class="credits"><li><a href="https://github.com/nadsuus/aula-hero-configurator" target="_blank" rel="noreferrer">nadsuus/aula-hero-configurator</a> (MIT)</li><li><a href="https://github.com/shizunavn/OpenAula" target="_blank" rel="noreferrer">shizunavn/OpenAula</a> (Apache-2.0)</li><li><a href="https://github.com/b9rnardo/aula-hero68-webdriver" target="_blank" rel="noreferrer">b9rnardo/aula-hero68-webdriver</a> (GPL-3.0, facts only)</li><li><a href="https://github.com/MeWeGo/hero68-config" target="_blank" rel="noreferrer">MeWeGo/hero68-config</a> (MIT)</li></ul><//>`;
 }
 

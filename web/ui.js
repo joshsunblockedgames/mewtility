@@ -66,12 +66,12 @@ export function Menu({ items, icon = 'dots', label = 'More', children, wide }) {
 export function Modal() {
   const { modal: m } = useStore();
   const ref = useRef();
-  useLayoutEffect(() => { if (m) { ref.current.showModal(); ref.current.querySelector('input, .yellow')?.focus(); } }, [m]);
+  useLayoutEffect(() => { if (m) { ref.current.showModal(); ref.current.querySelector('input, .primary')?.focus(); } }, [m]);
   if (!m) return null;
   const done = f => { ref.current.close(); touch({ modal: null }); f?.(); };
   return html`<dialog ref=${ref} onCancel=${e => { e.preventDefault(); done(m.onNo); }}><form method="dialog" onSubmit=${e => { e.preventDefault(); const v = new FormData(e.target); done(() => m.onYes?.(v)); }}>
     <h3>${m.title}</h3>${typeof m.body === 'string' ? html`<p>${m.body}</p>` : m.body}
-    <footer>${m.onYes && html`<${Button} onClick=${() => done(m.onNo)}>Cancel<//>`}<button class=${'btn ' + (m.bad ? 'red' : 'yellow')}>${m.yes ?? 'OK'}</button></footer></form></dialog>`;
+    <footer>${m.onYes && html`<${Button} onClick=${() => done(m.onNo)}>Cancel<//>`}<button class=${'btn ' + (m.bad ? 'red' : 'primary')}>${m.yes ?? 'OK'}</button></footer></form></dialog>`;
 }
 
 // ---------- the keyboard ----------
@@ -152,7 +152,7 @@ export function Board({ unit = 46, tone = 'plain', face = () => ({}), paint, fps
     })}</div></div>`;
 }
 export const SelectionBar = ({ children }) => html`<div class="selbar">${children}<${Button} kind="small" onClick=${() => touch({ sel: new Set(KEYS.map(k => k.pos)) })}>Select all keys<//><${Button} kind="small" disabled=${!S.sel.size} onClick=${() => touch({ sel: new Set() })}>Discard selection<//></div>`;
-export const Count = ({ what }) => html`<p class="count">${S.sel.size ? `${S.sel.size} ${S.sel.size === 1 ? 'key' : 'keys'} selected` : `To adjust ${what}, please select one or more keys first`}</p>`;
+export const Count = ({ what }) => html`<p class="hint">${S.sel.size ? `${S.sel.size} ${S.sel.size === 1 ? 'key' : 'keys'} selected` : `Select keys above to ${what}`}</p>`;
 
 /** Cutaway of a magnetic switch. The stem sinks with `mm`. */
 export function Switch({ mm = 0, travel = 3.4, mark }) {
@@ -163,5 +163,5 @@ export function Switch({ mm = 0, travel = 3.4, mark }) {
     <g transform=${`translate(0 ${d})`}><path d="M52 6h16v10h8v22H44V16h8z" fill="#57b8a0" /><path d="M52 6h16v4H52z" fill="#8fdcc8" /><path d="M54 38h12v34H54z" fill="#3f927e" /><rect x="55" y="60" width="10" height="12" rx="1.500" fill="#d7dce1" /></g>
     ${coils.map(i => html`<path d=${`M40 ${76 + d * 0.6 + i * (40 - d * 0.6) / 6}l40 3`} stroke="#9aa3ad" stroke-width="2.200" stroke-linecap="round" />`)}
     <path d="M22 44h20v10h36V44h20l6 62H16z" fill="#c9d0d6" fill-opacity=".16" stroke="#8d969f" stroke-width="1.500" /><path d="M18 104h84v14H18z" fill="#4a5056" /><path d="M34 118v9M86 118v9" stroke="#c6a24a" stroke-width="4" />
-    ${m !== null && html`<path d=${`M10 ${m}h24M86 ${m}h24`} stroke="#ffd45c" stroke-width="2" stroke-dasharray="4 3" />`}</svg>`;
+    ${m !== null && html`<path d=${`M10 ${m}h24M86 ${m}h24`} stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3" />`}</svg>`;
 }

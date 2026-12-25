@@ -1,8 +1,8 @@
 {
   "name": "mewtility",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Unofficial driver for the AULA HERO 68 MINI",
+  "description": "Keyboard settings for Windows and the browser. Supports the AULA HERO 68 MINI so far.",
   "license": "MIT",
   "author": "joshsunblockedgames",
   "homepage": "https://joshsunblockedgames.github.io/mewtility/",

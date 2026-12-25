@@ -52,7 +52,7 @@ impl Device {
     pub fn open(info: &Info) -> Res<Device> {
         unsafe {
             let h = CreateFileW(&HSTRING::from(&info.path), GENERIC_READ.0 | GENERIC_WRITE.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, None)
-                .map_err(|e| format!("The keyboard could not be opened. Is AULA's own software running? ({})", e.message()))?;
+                .map_err(|e| format!("The keyboard could not be opened. Is its maker's own software running? ({})", e.message()))?;
             let event = || Owned(CreateEventW(None, true, false, PCWSTR::null()).expect("event"));
             let events = [event(), event()];
             let over = |e: &Owned| Box::new(OVERLAPPED { hEvent: e.0, ..Default::default() });

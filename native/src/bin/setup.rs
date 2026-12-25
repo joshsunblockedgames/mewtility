@@ -3,8 +3,10 @@
 //! Uninstall.exe --uninstall         the same program, taking it off again
 //! --quiet                           no window. Keeps earlier choices, or takes the usual ones. Change them with
 //!                                   --web, --app, --no-startup, --startup, --desktop, --no-desktop, --dir <folder>
+//! --updating                        with --quiet: started by the app's updater. Says so if it fails
+//! --open                            with --updating: opens mewtility afterwards
 //! --test <folder>                   keeps everything inside that folder and its own registry key
-use mewtility::{install::*, shell};
+use mewtility::{install::*, shell, update, win::Signal};
 use serde_json::{json, Value};
 use std::os::windows::process::CommandExt;
 use std::{path::PathBuf, process::{exit, Command}, sync::{Arc, Mutex}, thread::JoinHandle};
@@ -35,12 +37,12 @@ fn main() {
     if removing && !has("--moved") {
         let copy = own.join(REMOVER);
         let ok = std::fs::create_dir_all(&own).and_then(|_| std::fs::copy(std::env::current_exe()?, &copy)).and_then(|_| Command::new(&copy).args(&args).arg("--moved").current_dir(&own).creation_flags(0x0800_0000).spawn());
-        if ok.is_err() { shell::alert("mewtility", "The program that removes mewtility could not be started."); }
+        if ok.is_err() { shell::alert("mewtility", "Windows couldn't start the program that removes mewtility. Try again."); }
         return;
     }
-    let class = if test.is_some() { "mewtilitySetupTest" } else { "mewtilitySetup" };
+    let class: &str = match &test { Some(t) => Box::leak(format!("mewtilitySetupTest{}", t.file_name().unwrap_or_default().to_string_lossy()).into_boxed_str()), None => "mewtilitySetup" };
     if !shell::only_one(class) { shell::activate(class); return; }
-    if !removing && (part(1).is_empty() || part(2).is_empty()) { shell::alert("mewtility setup", "This setup file is incomplete. Download it again."); exit(2); }
+    if !removing && (part(1).is_empty() || part(2).is_empty()) { shell::alert("mewtility setup", "Part of this setup file is missing. Download it again."); exit(2); }
 
     let found = places.found();
     let first = Choice { app: true, autostart: true, desktop: false, dir: places.default_dir() };
@@ -49,7 +51,18 @@ fn main() {
     if let Some(d) = folder("--dir") { choice.dir = own_folder(&d); }
     if quiet {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let signal = if has("--updating") { Signal::hold(&update::signal(&places.data)) } else { None };
         let r = if removing { remove(&places, false, &mut |_| {}) } else { install(&places, &choice, &files(), &mut |_| {}) };
+        if has("--updating") {
+            if let Err(e) = &r {
+                // The old version is still there, so its lighting carries on.
+                let _ = places.start(&choice.dir.join(APP), &["--background"]);
+                if test.is_none() { shell::alert("mewtility", &format!("The update to version {VERSION} did not install. {e}\n\nYour current version still works, and you can try again in Settings, under Updates.")); }
+            }
+            let asked = signal.as_ref().is_some_and(Signal::raised);
+            drop(signal);
+            if has("--open") || asked { let _ = places.open(&choice); }
+        }
         exit(r.is_err() as i32);
     }
     let info = json!({ "info": {
@@ -61,7 +74,7 @@ fn main() {
     let data = own.join(format!("window-{}", std::process::id()));
     shell::run(shell::Spec {
         title: if removing { "Remove mewtility" } else { "mewtility setup" }, class, page: PAGE, query: String::new(),
-        size: (940, 640), min: (940, 640), resizable: false, place: None, data: data.clone(), dev: has("--dev"), gpu: true,
+        size: (940, 640), min: (940, 640), resizable: false, place: None, data: data.clone(), dev: has("--dev"), gpu: true, rest: None,
     }, move |window, msg| {
         let Ok(v) = serde_json::from_str::<Value>(msg) else { return };
         let yes = |k: &str| v[k] == true;
@@ -72,7 +85,7 @@ fn main() {
             Some("start") => window.post(info.clone()),
             Some("folder") => {
                 let dir = PathBuf::from(v["dir"].as_str().unwrap_or(""));
-                *work = Some(std::thread::spawn(move || if let Some(p) = shell::pick_folder(window, "Where should mewtility go?", &dir) { window.post(json!({ "folder": own_folder(&p) }).to_string()) }));
+                *work = Some(std::thread::spawn(move || if let Some(p) = shell::pick_folder(window, "Choose where to install mewtility", &dir) { window.post(json!({ "folder": own_folder(&p) }).to_string()) }));
             }
             Some("install") => {
                 let c = Choice { app: yes("app"), autostart: yes("autostart"), desktop: yes("desktop"), dir: PathBuf::from(v["dir"].as_str().unwrap_or("")) };

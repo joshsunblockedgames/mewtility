@@ -45,6 +45,8 @@ impl Places {
         Places { programs: dir.join("Programs"), data: dir.join("data"), menu: dir.join("menu"), desktop: dir.join("desktop"), run: format!(r"{key}\Run"), entry: key, test: true }
     }
     pub fn default_dir(&self) -> PathBuf { self.programs.join(FOLDER) }
+    /// Downloaded updates and what the updater remembers.
+    pub fn updates(&self) -> PathBuf { self.data.join("updates") }
     /// What an earlier setup left behind, with the choices made then.
     pub fn found(&self) -> Option<Found> {
         let dir = PathBuf::from(reg_read(&self.entry, "InstallLocation")?);
@@ -54,11 +56,11 @@ impl Places {
         Some(Found { version: reg_read(&self.entry, "DisplayVersion").unwrap_or_default(), choice: Choice { app, autostart, desktop: self.links(&self.desktop).iter().any(|l| l.is_file()), dir } })
     }
     fn links(&self, at: &Path) -> [PathBuf; 2] { [at.join("mewtility.lnk"), at.join("mewtility (web).lnk")] }
-    fn start(&self, exe: &Path, args: &[&str]) -> Res<()> {
+    pub fn start(&self, exe: &Path, args: &[&str]) -> Res<()> {
         let mut c = Command::new(exe);
         c.args(args).creation_flags(NO_WINDOW);
         if self.test { c.arg("--data").arg(&self.data); }
-        c.spawn().map(drop).map_err(|e| format!("mewtility could not be started: {e}"))
+        c.spawn().map(drop).map_err(|e| format!("Windows couldn't start mewtility: {e}"))
     }
     pub fn open(&self, c: &Choice) -> Res<()> {
         if c.app { return self.start(&c.dir.join(APP), &[]); }
@@ -100,7 +102,7 @@ fn shortcut(file: &Path, target: &Path, args: &str, icon: &Path, note: &str) -> 
         l.cast::<IPersistFile>()?.Save(&t(file), true)
     };
     let _ = file.parent().map(fs::create_dir_all);
-    make().map_err(|e: windows::core::Error| format!("The shortcut could not be made: {}", e.message()))
+    make().map_err(|e: windows::core::Error| format!("Windows couldn't make the shortcut: {}", e.message()))
 }
 fn window(data: &Path) -> Option<HWND> { unsafe { FindWindowW(&HSTRING::from(ipc::window_class(data)), None).ok() } }
 /// Closes the window, which saves its edits first, and then the background program.
@@ -127,15 +129,15 @@ fn put(file: &Path, bytes: &[u8]) -> Res<()> {
     let new = file.with_extension("new");
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     fs::write(&new, bytes).map_err(|e| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => "Windows does not let you write to this folder without administrator rights. Choose another folder.".into(),
-        _ => format!("{name} could not be written: {e}"),
+        std::io::ErrorKind::PermissionDenied => "You need administrator rights to install in this folder. Choose another one.".into(),
+        _ => format!("Windows couldn't save {name}: {e}"),
     })?;
-    patiently(|| fs::rename(&new, file)).map_err(|_| { let _ = fs::remove_file(&new); format!("{name} is still in use. Close mewtility and try again.") })
+    patiently(|| fs::rename(&new, file)).map_err(|_| { let _ = fs::remove_file(&new); format!("Another program is still using {name}. Close mewtility and try again.") })
 }
 fn gone(file: &Path) -> Res<()> {
     match patiently(|| match fs::remove_file(file) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), r => r }) {
         Ok(()) => Ok(()),
-        Err(e) => Err(format!("{} could not be deleted: {e}", file.display())),
+        Err(e) => Err(format!("Windows couldn't delete {}: {e}", file.display())),
     }
 }
 /// Removes our own files, and the folder only when nothing else is in it.
@@ -151,19 +153,20 @@ pub fn install(p: &Places, c: &Choice, files: &Files, step: &mut dyn FnMut(&str)
     if !c.dir.is_absolute() { return Err("Choose a folder on this PC.".into()); }
     let before = p.found();
     let running = is_running(&p.data);
-    step(if running { "Closing mewtility" } else { "Preparing the folder" });
+    let lights = ipc::connect(&ipc::name(&p.data)).is_some();
+    step(if running { "Closing mewtility" } else { "Creating the folder" });
     if running { close_running(&p.data); }
-    fs::create_dir_all(&c.dir).map_err(|_| format!("Windows would not create the folder {}. Choose another one.", c.dir.display()))?;
+    fs::create_dir_all(&c.dir).map_err(|_| format!("Windows couldn't create the folder {}. Choose another one.", c.dir.display()))?;
 
     let (exe, page, remover) = (c.dir.join(APP), c.dir.join(WEB), c.dir.join(REMOVER));
     step(if c.app { "Copying the app" } else { "Copying the web driver" });
     if c.app { put(&exe, files.app)?; gone(&page)?; } else { put(&page, files.web)?; gone(&exe)?; }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    if me != remover { put(&remover, &fs::read(me).map_err(|e| format!("The setup program could not read itself: {e}"))?)?; }
+    if me != remover { put(&remover, &fs::read(me).map_err(|e| format!("Setup couldn't read its own file: {e}"))?)?; }
 
     step("Adding shortcuts");
     let (target, args) = if c.app { (exe.clone(), String::new()) } else { browser(&page) };
-    let (icon, note) = if c.app { (&exe, "Settings for the AULA HERO 68 MINI") } else { (&remover, "Web driver for the AULA HERO 68 MINI") };
+    let (icon, note) = if c.app { (&exe, "Settings for your keyboard") } else { (&remover, "Settings for your keyboard, in your browser") };
     for (at, wanted) in [(&p.menu, true), (&p.desktop, c.desktop)] {
         let links = p.links(at);
         let mine = &links[!c.app as usize];
@@ -171,11 +174,11 @@ pub fn install(p: &Places, c: &Choice, files: &Files, step: &mut dyn FnMut(&str)
         if wanted { shortcut(mine, &target, &args, icon, note)?; }
     }
 
-    step(if c.app && c.autostart { "Turning on the lighting program" } else { "Saving your choices" });
+    step(if c.app && c.autostart { "Setting your lighting to start with Windows" } else { "Saving your choices" });
     let auto = Autostart { key: p.run.clone(), exe: exe.clone() };
-    if auto.set(c.app && c.autostart) != (c.app && c.autostart) { return Err("Windows did not let setup change what starts when you sign in.".into()); }
+    if auto.set(c.app && c.autostart) != (c.app && c.autostart) { return Err("Windows wouldn't let setup change what starts when you sign in. Untick that option and try again.".into()); }
 
-    step("Registering with Windows");
+    step("Adding mewtility to your installed apps");
     let size = [&exe, &page, &remover].iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum::<u64>() / 1024;
     let dir = c.dir.to_string_lossy();
     let remove = format!("\"{}\" --uninstall", remover.display());
@@ -184,10 +187,10 @@ pub fn install(p: &Places, c: &Choice, files: &Files, step: &mut dyn FnMut(&str)
         ("InstallLocation", Reg::Text(&dir)), ("DisplayIcon", Reg::Text(&remover.to_string_lossy())), ("UninstallString", Reg::Text(&remove)), ("QuietUninstallString", Reg::Text(&format!("{remove} --quiet"))),
         ("EstimatedSize", Reg::Number(size as u32)), ("NoModify", Reg::Number(1)), ("NoRepair", Reg::Number(1)),
     ].into_iter().try_for_each(|(n, v)| reg_write(&p.entry, n, v));
-    entry.map_err(|e| format!("Windows did not accept the entry in its list of apps: {}", e.message()))?;
+    entry.map_err(|e| format!("Windows couldn't add mewtility to your installed apps: {}", e.message()))?;
     if let Some(old) = before { if old.choice.dir != c.dir { let _ = clear(&old.choice.dir); } }
     // It leaves again by itself when no saved profile needs it.
-    if c.app && c.autostart { let _ = p.start(&exe, &["--background"]); }
+    if c.app && (c.autostart || lights) { let _ = p.start(&exe, &["--background"]); }
     Ok(())
 }
 pub const REMOVE_STEPS: usize = 4;
@@ -198,11 +201,11 @@ pub fn remove(p: &Places, profiles: bool, step: &mut dyn FnMut(&str)) -> Res<()>
     step("Removing shortcuts");
     for at in [&p.menu, &p.desktop] { for l in p.links(at) { gone(&l)?; } }
     let _ = win::reg_write(&p.run, RUN_NAME, Reg::Delete);
-    step("Removing the program");
+    step("Deleting the program");
     clear(&dir)?;
-    step(if profiles { "Deleting your profiles" } else { "Tidying up" });
+    step(if profiles { "Deleting your profiles" } else { "Cleaning up" });
     // The window's own files are never worth keeping. The browser part needs a moment to let go of them.
-    let all = if profiles { &["window", "backups"][..] } else { &["window"] };
+    let all = if profiles { &["window", "updates", "backups"][..] } else { &["window", "updates"] };
     for d in all { let d = p.data.join(d); if d.exists() { let _ = patiently(|| fs::remove_dir_all(&d)); } }
     let _ = fs::remove_file(p.data.join("window.txt"));
     if profiles {

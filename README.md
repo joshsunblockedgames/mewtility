@@ -5,7 +5,9 @@
   <img src="brand/svg/mewtility-logo-light-transparent.svg" alt="mewtility" width="440">
 </picture>
 
-An unofficial driver for the AULA HERO 68 MINI, written in Rust.
+Settings for your keyboard, in a small Windows app or your browser. Written in Rust.
+
+**Supported so far: AULA HERO 68 MINI.** More keyboards are planned.
 
 [![Latest release](https://img.shields.io/github/v/release/joshsunblockedgames/mewtility?style=flat-square&label=release&labelColor=2E1F52&color=8E6FDC)](https://github.com/joshsunblockedgames/mewtility/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/joshsunblockedgames/mewtility/build.yml?branch=main&style=flat-square&label=build&labelColor=2E1F52)](https://github.com/joshsunblockedgames/mewtility/actions/workflows/build.yml)
@@ -21,24 +23,25 @@ An unofficial driver for the AULA HERO 68 MINI, written in Rust.
 </div>
 
 > [!WARNING]
-> Nobody has tried mewtility on a real HERO 68 MINI yet. It was built from published notes about
-> related HERO keyboards and tested on a simulated one. It backs up your keyboard before its first
+> Nobody has tried mewtility on a real HERO 68 MINI yet. Support for it was built from published notes
+> about related HERO keyboards and tested on a simulated one. It backs up your keyboard before its first
 > write, but you use it at your own risk. If you try it,
 > [open an issue](https://github.com/joshsunblockedgames/mewtility/issues) and say what worked.
 
 ## What you can change
 
 - Actuation point, dead zones and Rapid Trigger, for each key
-- Key remapping on three layers, and macros
+- Key remapping on three layers, and macros. You pick functions from a full-size keyboard with extra keys, or search for them
 - Mod Tap, Toggle Key, Dynamic Keystroke, Multi-Point Trigger, Release Key, Snappy Tappy (SOCD) and Rappy Snappy
 - Key colours, animated effects you can stack in layers, the keyboard's own light modes and the light bar
 - Analog gamepad controls on your keys
 - Polling rate, debounce and calibration
 - Profiles: three on the keyboard and as many as you like on your PC, which can switch with the program you're using
+- The app's accent colour
 
 Your edits stay on screen until you choose **Save to keyboard**, and you can undo them.
 
-The harder settings have an **Explain** button. It says what the setting does, when to use it and
+The harder settings have a **?** button. It says what the setting does, when to use it and
 which value to start with. The drawing for Rapid Trigger uses the values of the key you selected.
 
 <div align="center">
@@ -63,6 +66,7 @@ anything. Its page has a demo if you want to look around without a keyboard.
 | Settings stored on the keyboard | Yes | Yes |
 | Animated lighting | Always | While the page is open |
 | Rappy Snappy, gamepad, a profile per program | Yes | No |
+| Updates itself | Yes, unless you turn it off | Always the newest version online |
 | Runs in the background | When a saved profile needs it | Never |
 | Needs | Windows 11, or Windows 10 with WebView2 | Edge or Chrome |
 
@@ -71,7 +75,7 @@ The gamepad also needs the ViGEmBus driver, which isn't included, and hasn't bee
 
 ## First time with your keyboard
 
-1. Close AULA's software and any AULA web driver tab. Only one program can talk to the keyboard at a time.
+1. Close AULA's own software and any AULA web driver tab. Only one program can talk to the keyboard at a time.
 2. Start mewtility and plug the keyboard in with its cable.
 3. Check that the top left says **HERO 68 MINI**. mewtility makes its backup now.
 4. Change the actuation point of one key you rarely use and choose **Save to keyboard**. mewtility reads the setting back and tells you if it didn't stick.
@@ -88,15 +92,18 @@ macros, because the keyboard doesn't send them back. Saving macros in mewtility 
 
 Most settings live on the keyboard and work on any computer with nothing installed. A small
 background program does the rest: animated effects, Rappy Snappy, switching profiles and the gamepad.
-It closes when no saved profile needs it. The window is a separate process that ends when you close it.
+It closes when no saved profile needs it. The window is a separate program that ends when you close it.
+A minute after you minimise it, it closes everything but its frame, and opens where you left off when
+you bring it back. If you left something unfinished that is not saved anywhere, it waits.
 
 | Measured on one PC with the simulated keyboard | Memory | Processor |
 | --- | --- | --- |
 | Background program playing the Wave effect | about 2 MB | 1–2% of one core |
 | Background program with the keyboard unplugged | under 2 MB | 0% |
-| Window open, nothing moving | about 98 MB | under 1% of one core |
+| Window open, nothing moving | 88 MB at first, about 100 MB after some use | under 1% of one core |
+| Window minimised for a minute | about 4 MB | 0% |
 
-Profiles and backups are in `%LOCALAPPDATA%\mewtility`. mewtility contains no code that connects to the internet.
+Profiles and backups are in `%LOCALAPPDATA%\mewtility`. The desktop app goes online only to update itself: once a day it asks GitHub for the newest release and downloads it if there is one. GitHub sees your IP address, as with any download, and mewtility sends nothing about you or your keyboard. Turn this off in Settings, under Updates. The web driver makes no connections of its own.
 
 ## Build it yourself
 
@@ -116,10 +123,13 @@ in `native` to check that the Rust code gives the same results as the web driver
 | --- | --- |
 | `native` | The app, the background program and the setup, in Rust |
 | `web` | The interface, shared by the app and the web driver |
-| `core` | Keyboard protocol, lighting and key logic for the web driver, and the simulated keyboard |
+| `core` | The list of keyboards (`models.js`), and the protocol, lighting and key logic for the web driver and the simulated keyboard |
 | `brand` | Logos |
 
-[PROTOCOL.md](PROTOCOL.md) describes how the keyboard is controlled and what is still unproven.
+[PROTOCOL.md](PROTOCOL.md) describes how the HERO 68 MINI is controlled and what is still unproven.
+
+The updater is in `native/src/update.rs`. It downloads `mewtility-setup.exe` from the newest GitHub release, and refuses
+it if its SHA-256 differs from the one GitHub lists for that file.
 
 To install without the window, run `mewtility-setup.exe --quiet`. Add `--web`, `--no-startup`,
 `--desktop` or `--dir <folder>` to change the usual choices.

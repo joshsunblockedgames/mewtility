@@ -19,6 +19,20 @@ impl Owned {
     pub fn set(&self) { unsafe { let _ = SetEvent(self.0); } }
 }
 
+/// A named flag that other programs of the same user can raise while someone holds it.
+pub struct Signal(Owned);
+impl Signal {
+    pub fn hold(name: &str) -> Option<Signal> { unsafe { CreateEventW(None, true, false, &HSTRING::from(format!(r"Local\{name}"))) }.ok().map(|h| Signal(Owned(h))) }
+    pub fn raised(&self) -> bool { unsafe { WaitForSingleObject(self.0 .0, 0) == WAIT_OBJECT_0 } }
+    pub fn is_held(name: &str) -> bool { unsafe { OpenEventW(SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000), false, &HSTRING::from(format!(r"Local\{name}"))) }.map(Owned).is_ok() }
+    /// False when nobody holds it.
+    pub fn raise(name: &str) -> bool {
+        let Ok(h) = (unsafe { OpenEventW(EVENT_MODIFY_STATE, false, &HSTRING::from(format!(r"Local\{name}"))) }) else { return false };
+        Owned(h).set();
+        true
+    }
+}
+
 pub fn local_app_data() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir) }
 /// Where profiles, backups and the window's own files are kept.
 pub fn default_data() -> PathBuf { local_app_data().join("mewtility") }

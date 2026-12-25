@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { rig, until, wait } from './native.js';
+import { rig, slowKeyboard, until, wait } from './native.js';
 import { SimulatedKeyboard } from '../core/simulator.js';
 import { Keyboard, Link, diffSlot } from '../core/protocol.js';
 import { newProfile, toSlot } from '../core/profile.js';
@@ -55,6 +55,13 @@ test('Rust background program', parallel, async t => {
     p.advanced = [];
     await call('writeSlot', 1, toSlot(p, types));
     assert.equal(sim.slots[1].advanced.size, 0, 'removed bindings are cleared on the keyboard');
+  });
+  await t.test('late answers to a repeated question are not taken for the next one', async t => {
+    const sim = slowKeyboard();
+    const { call } = await rig(t, { sim });
+    const right = await call('getTypes');
+    sim.slow = 4;
+    assert.deepEqual(await call('getTypes'), right);
   });
   await t.test('settings, ranges and names read the same', async t => {
     const { call, api, sim } = await rig(t);

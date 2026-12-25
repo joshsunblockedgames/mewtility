@@ -1,10 +1,11 @@
 // Application state, and everything that talks to a keyboard.
-import { useEffect, useLayoutEffect, useState } from 'htm/preact/standalone';
+import { useEffect, useLayoutEffect, useRef, useState } from 'htm/preact/standalone';
 import { Keyboard, Link, VENDOR_ID, REPORT_ID, FRAME, SLOTS, diffSlot } from '../core/protocol.js';
 import { Runtime } from '../core/runtime.js';
 import { SimulatedKeyboard, usageOf } from '../core/simulator.js';
 import { newProfile, starterProfiles, toSlot, fromSlot, clone, newId, travelOf } from '../core/profile.js';
 import { BY_CODE, KEYS, POSITIONS } from '../core/layout.js';
+import { readAccent } from './accent.js';
 
 export const S = {
   phase: 'loading', // loading | connect | busy | ready
@@ -13,7 +14,7 @@ export const S = {
   profiles: [], saved: {}, onboard: [null, null, null], images: [null, null, null],
   macros: [], savedMacros: '[]', macrosSent: false, facts: { deeper: false, rawBits: true, pressFirst: null }, recent: [], pollingBefore: null,
   activeId: null, page: 'quick', sel: new Set(), undo: [], redo: [],
-  status: null, program: false, maximized: false, explain: null, toast: null, modal: null, busy: '', saving: false, error: '',
+  status: null, program: false, maximized: false, explain: null, toast: null, modal: null, busy: '', saving: false, error: '', update: null, accent: readAccent(),
 };
 const watchers = new Set();
 export function touch(patch) { if (patch) Object.assign(S, patch); watchers.forEach(f => f()); }
@@ -43,7 +44,16 @@ export const travelMax = p => travelOf(S.types, p);
 export const sharedTravel = ps => Math.min(...(ps.length ? ps : POSITIONS).map(travelMax));
 let lastEdit = { tag: null, t: 0 };
 /** Change the active profile. Edits with the same tag in quick succession undo as one step. */
+/** The browser is slow to notice what a finished page leaves behind: visiting five pages kept 20 MB each time.
+ *  Only the app's own window offers `gc`. It takes about 6 ms, so it waits for a quiet moment. */
+let clearing;
+export function clearUp() {
+  if (!globalThis.gc) return;
+  clearTimeout(clearing);
+  clearing = setTimeout(() => globalThis.gc({ type: 'major', execution: 'async' }), 300);
+}
 export function edit(fn, tag = null) {
+  clearUp();
   const old = active();
   const next = clone(old);
   fn(next);
@@ -85,14 +95,56 @@ export const api = (m, p, b) => new Promise((ok, no) => { waiting.set(++calls, {
 if (NATIVE) shell.addEventListener('message', ({ data: m }) => {
   if (m.window) touch({ maximized: m.window.max });
   else if (m.closing) closing();
+  else if (m.resting) rest();
   else if (m.lost) touch({ status: { ...S.status, connected: false, lost: true } });
   else if (m.status) onStatus(m.status);
+  else if (m.update) touch({ update: m.update });
   else { const w = waiting.get(m.id); waiting.delete(m.id); if ('e' in m) w?.no(new Error(m.e)); else w?.ok(m.r); }
 });
 /** The window waits for this before it goes, so an edit made a moment ago is not lost. */
 async function closing() {
+  localStorage.removeItem(VIEW);
   try { if (S.phase === 'ready') await persist(true); } finally { shell.postMessage('bye'); }
 }
+
+// A while after the window is minimised, the program closes this page to free its memory. It opens a new
+// one when the window comes back. The page agrees only if nothing would be lost by that.
+const VIEW = 'mewtility-view';
+const working = new Set();
+/** Keeps the page alive while a component holds something that is saved nowhere. */
+export function useKeep(on) {
+  const me = useRef({}).current;
+  useEffect(() => { if (on) working.add(me); return () => working.delete(me); }, [on]);
+}
+async function rest() {
+  if (working.size || S.saving || S.status?.lost || S.kind === 'demo' || document.querySelector('dialog[open]')) return;
+  if (S.phase === 'ready') {
+    clearTimeout(persistTimer);
+    try {
+      await api('PUT', 'state', snapshot());
+      localStorage.setItem(VIEW, JSON.stringify({ page: S.page, settingsTab: S.settingsTab, activeId: S.activeId, sel: [...S.sel], undo: S.undo, redo: S.redo }));
+    } catch { return; } // stay, with everything still on screen
+  } else if (S.phase !== 'connect') return;
+  tellWindow('rest');
+}
+/** Puts a page that was closed by `rest` back as it was. */
+function resume() {
+  const v = JSON.parse(localStorage.getItem(VIEW) ?? 'null');
+  localStorage.removeItem(VIEW);
+  if (!v) return;
+  Object.assign(S, { page: v.page, settingsTab: v.settingsTab, sel: new Set(v.sel), undo: v.undo, redo: v.redo });
+  // Another program may have switched the keyboard to another profile in the meantime.
+  if (S.profiles.some(p => p.id === v.activeId) && [-1, S.slot].includes(slotOf(v.activeId))) S.activeId = v.activeId;
+}
+
+// ---------- updates ----------
+// The window asks GitHub at most once a day (native/src/update.rs). The page only shows what it finds.
+export const update = attempt(async (what, more) => {
+  const { updated, ...u } = await api('POST', 'update', { do: what, ...more });
+  touch({ update: u });
+  if (updated) toast(`mewtility was updated to ${VERSION}`);
+});
+export const updateWaits = () => ['found', 'ready'].includes(S.update?.phase);
 
 // ---------- storage ----------
 const LOCAL = 'mewtility';
@@ -118,7 +170,10 @@ async function load() {
 // ---------- connecting ----------
 export async function boot() {
   S.program = NATIVE;
-  if (NATIVE) await api('GET', 'ping').catch(e => touch({ error: e.message }));
+  // Changes are reported as they happen, but a page that was opened again has to ask for the present state.
+  // A report that came in meanwhile is newer than this answer.
+  if (NATIVE) await api('GET', 'status').then(({ autostart, version, ...s }) => { if (!S.status) onStatus(s); }, e => touch({ error: e.message }));
+  if (NATIVE) { update('look'); setInterval(() => update('look'), 3600000); }
   if (new URLSearchParams(location.search).has('demo')) return enterDemo();
   if (!S.program && navigator.hid) {
     const d = (await navigator.hid.getDevices()).find(isConfig);
@@ -211,6 +266,7 @@ async function start(kind, kb, identity) {
       await adopt(kb, backup);
     }
     S.activeId = S.onboard[S.slot] ?? S.activeId ?? S.profiles[0].id;
+    if (kind === 'program') resume();
     touch({ phase: 'ready' });
     if (kind !== 'demo') await persist(true);
     if (kind === 'webhid') await runLocal();
@@ -310,7 +366,7 @@ async function write(i, p) {
 }
 const confirmMacros = () => new Promise(done => modal({
   title: 'Replace the macros on your keyboard?',
-  body: 'The keyboard cannot send its macros back, so they are not in your backup. Saving replaces any macros you made with AULA\'s own software.',
+  body: 'The keyboard cannot send its macros back, so they are not in your backup. Saving replaces any macros you made with the keyboard\'s original software.',
   yes: 'Replace macros', onYes: () => done(true), onNo: () => done(false),
 }));
 /** Tachyon Mode needs the fastest polling rate. Remember the old one and bring it back afterwards. */

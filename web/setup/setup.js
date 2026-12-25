@@ -1,4 +1,5 @@
 // The setup window. The Rust side (native/src/bin/setup.rs) does the work and reports each step.
+import { SUPPORTED } from '../../core/models.js';
 import { html, render, useEffect, useRef, useState } from 'htm/preact/standalone';
 import '../theme.css';
 import './setup.css';
@@ -45,31 +46,31 @@ function Options() {
   const update = S.mode === 'update';
   const same = S.from === S.version;
   return html`<section class="options">
-    <header><img class="logo" src=${LOGO} alt="mewtility" /><h1>${update ? 'Update the driver' : 'Set up the driver'}</h1>
-      <p>${update ? (same ? `Version ${S.version} is already on this PC. You can install it again or change these choices.` : `Version ${S.version} replaces ${S.from}. Your profiles stay as they are.`) : 'An unofficial driver for the AULA HERO 68 MINI.'}</p></header>
-    <div role="radiogroup" aria-label="What to install"><${Kind} app=${true} title="Desktop app" tag="Recommended">Everything, including animated lighting, Rappy Snappy, the gamepad and switching profiles per program.<//>
-      <${Kind} app=${false} title="Web driver only">A page for Edge or Chrome. Nothing runs in the background, so animated lighting plays only while the page is open.<//></div>
-    <div class="checks"><div class=${'fold ' + (S.app ? '' : 'shut')} inert=${!S.app || undefined}><div><${Check} id="autostart" title="Start the lighting program when I sign in">It has no window, and it closes by itself when no saved profile needs it.<//></div></div>
-      <${Check} id="desktop" title="Add a shortcut to the desktop" /></div>
+    <header><img class="logo" src=${LOGO} alt="mewtility" /><h1>${update ? 'Update mewtility' : 'Set up mewtility'}</h1>
+      <p>${update ? (same ? `You already have version ${S.version}. You can reinstall it or change your choices below.` : `This replaces version ${S.from} with ${S.version}. Your profiles stay as they are.`) : `Change how your keyboard feels, lights up and types. For now it only works with the ${SUPPORTED.join(' and the ')}.`}</p></header>
+    <div role="radiogroup" aria-label="What to install"><${Kind} app=${true} title="Desktop app" tag="Recommended">Every feature, including Rappy Snappy, the gamepad and a profile for each program. Updates itself.<//>
+      <${Kind} app=${false} title="Web driver only">A page you open in Edge or Chrome. Nothing runs in the background, so animated lighting stops when you close it.<//></div>
+    <div class="checks"><div class=${'fold ' + (S.app ? '' : 'shut')} inert=${!S.app || undefined}><div><${Check} id="autostart" title="Start my lighting when I sign in">Runs without a window, and closes itself if none of your saved profiles need it.<//></div></div>
+      <${Check} id="desktop" title="Add a desktop shortcut" /></div>
     <div class="folder"><span title=${S.dir}>${S.dir}</span><button type="button" class="btn small" onClick=${() => tell({ do: 'folder', dir: S.dir })}>Change folder</button></div>
-    <footer><button type="button" class="btn yellow" onClick=${begin}>${update ? (same ? 'Install again' : 'Update') : 'Install'}</button><span>${size(S.app ? S.size.app : S.size.web)}, no administrator rights needed</span></footer></section>`;
+    <footer><button type="button" class="btn primary" onClick=${begin}>${update ? (same ? 'Reinstall' : 'Update') : 'Install'}</button><span>${size(S.app ? S.size.app : S.size.web)}. You don't need administrator rights.</span></footer></section>`;
 }
-const Remove = () => html`<section class="options"><header><img class="logo" src=${LOGO} alt="mewtility" /><h1>Remove mewtility?</h1><p>Everything you saved on the keyboard stays on the keyboard and keeps working.</p></header>
-  <div class="checks"><${Check} id="profiles" title="Delete my profiles and backups too">Leave this off if you might install mewtility again.<//></div>
-  <footer><button type="button" class="btn red" onClick=${begin}>Remove</button><button type="button" class="btn" onClick=${() => tell('close')}>Keep it</button></footer></section>`;
+const Remove = () => html`<section class="options"><header><img class="logo" src=${LOGO} alt="mewtility" /><h1>Remove mewtility?</h1><p>Your keyboard keeps everything you saved to it.</p></header>
+  <div class="checks"><${Check} id="profiles" title="Also delete my profiles and backups">Leave this unticked if you might install mewtility again.<//></div>
+  <footer><button type="button" class="btn red" onClick=${begin}>Remove</button><button type="button" class="btn" onClick=${() => tell('close')}>Keep mewtility</button></footer></section>`;
 const Busy = () => html`<section class="below"><h1>${S.mode === 'remove' ? 'Removing mewtility' : S.mode === 'update' ? 'Updating mewtility' : 'Installing mewtility'}</h1>
   <p class="step" key=${S.text} role="progressbar" aria-valuenow=${Math.round(S.part * 100)} aria-valuetext=${S.text}>${S.text || '\u00a0'}</p></section>`;
 function Done() {
   const ref = useRef();
   useEffect(() => ref.current.focus({ preventScroll: true }), []);
-  if (S.mode === 'remove') return html`<section class="below"><h1>mewtility is removed</h1><p>${S.profiles ? 'Your profiles and backups are deleted as well.' : 'Your profiles and backups are still in %LOCALAPPDATA%\\mewtility.'}</p><footer><button type="button" class="btn yellow" ref=${ref} onClick=${() => tell('close')}>Close</button></footer></section>`;
-  return html`<section class="below"><h1>${S.app ? 'mewtility is ready' : 'The web driver is ready'}</h1>
-    <p>${S.app ? (S.autostart ? 'The lighting program will start when you sign in. You can change that in Settings, under Background Service.' : 'The lighting program will start when you open mewtility. You can change that in Settings, under Background Service.') : 'You will find it in the Start menu. Click Connect the first time and pick your keyboard from the list.'}</p>
-    <p>Close AULA's own software first, because only one program can talk to the keyboard at a time.</p>
-    <footer><button type="button" class="btn yellow" ref=${ref} onClick=${() => tell({ do: 'open' })}>${S.app ? 'Open mewtility' : 'Open the web driver'}</button><button type="button" class="btn" onClick=${() => tell('close')}>Close</button></footer></section>`;
+  if (S.mode === 'remove') return html`<section class="below"><h1>mewtility has been removed</h1><p>${S.profiles ? 'Your profiles and backups were deleted too.' : 'Your profiles and backups are still on this PC, in %LOCALAPPDATA%\\mewtility.'}</p><footer><button type="button" class="btn primary" ref=${ref} onClick=${() => tell('close')}>Close</button></footer></section>`;
+  return html`<section class="below"><h1>${S.app ? (S.mode === 'update' ? 'mewtility is up to date' : 'mewtility is installed') : 'The web driver is installed'}</h1>
+    <p>${S.app ? (S.autostart ? 'Your lighting starts when you sign in. To change that, open Settings and go to Background Service.' : 'Your lighting starts when you open mewtility. To start it when you sign in, open Settings and go to Background Service.') : 'Open it from the Start menu. The first time, click Choose keyboard and select yours in the list.'}</p>
+    <p>Close your keyboard's original software before you open it. Only one program can use the keyboard at a time.</p>
+    <footer><button type="button" class="btn primary" ref=${ref} onClick=${() => tell({ do: 'open' })}>${S.app ? 'Open mewtility' : 'Open the web driver'}</button><button type="button" class="btn" onClick=${() => tell('close')}>Close</button></footer></section>`;
 }
-const Failed = () => html`<section class="below"><h1>${S.mode === 'remove' ? 'mewtility could not be removed' : 'Setup could not finish'}</h1><p role="alert">${S.error}</p>
-  <footer><button type="button" class="btn yellow" onClick=${() => { board.show('effects', 'side'); set({ stage: 'options' }); }}>Go back</button><button type="button" class="btn" onClick=${() => tell('close')}>Close</button></footer></section>`;
+const Failed = () => html`<section class="below"><h1>${S.mode === 'remove' ? "mewtility wasn't removed" : "mewtility wasn't installed"}</h1><p role="alert">${S.error}</p>
+  <footer><button type="button" class="btn primary" onClick=${() => { board.show('effects', 'side'); set({ stage: 'options' }); }}>Go back</button><button type="button" class="btn" onClick=${() => tell('close')}>Close</button></footer></section>`;
 const Bar = () => html`<header class="titlebar"><img src=${ICON} alt="" /><b>${S.mode === 'remove' ? 'Remove mewtility' : 'mewtility setup'}</b><div>${[['min', 'Minimise', 'M.5 5.5h10'], ['close', 'Close', 'M1 1l9 9M10 1l-9 9']].map(([id, name, d]) => html`<button type="button" tabindex="-1" class=${id} aria-label=${name} title=${name} onClick=${() => tell(id)}><svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d=${d} fill="none" stroke="currentColor" /></svg></button>`)}</div></header>`;
 function App() {
   const [, n] = useState(0);

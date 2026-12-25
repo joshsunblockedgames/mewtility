@@ -7,6 +7,14 @@ const P = await import(new URL('core/protocol.js', root));
 const { newProfile, toSlot, presetColors } = await import(new URL('core/profile.js', root));
 const { KeyState, DeeperWins } = await import(new URL('core/keylogic.js', root));
 const { padReport, PAD_INPUTS } = await import(new URL('core/gamepad.js', root));
+const { MODELS } = await import(new URL('core/models.js', root));
+// models.rs
+writeFileSync(new URL('native/src/models.rs', root), `//! The keyboards mewtility knows. Generated from core/models.js by scripts/fixtures.mjs.
+/// The ID a keyboard reports, and its name.
+pub const MODELS: [(&str, &str); ${MODELS.length}] = [
+${MODELS.map(m => `    ("${m.id}", "${m.name}"),`).join('\n')}
+];
+`);
 // layout.rs
 const by = [...KEYS].sort((a, b) => a.pos - b.pos); // ascending position: the order colours are sent in
 const f = n => (Number.isInteger(n) ? n + '.0' : String(n));

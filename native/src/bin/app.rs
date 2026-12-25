@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 //! mewtility.exe               opens the window
+//! mewtility.exe --test <dir>  looks for its own installation in that folder, and with --updates <url> for
+//!                             new versions on a server on this computer
 //! mewtility.exe --background  lighting, Rappy Snappy, gamepad and app switching, without a window
-use mewtility::{ipc, service::*, shell, store::Store, win::*};
+use mewtility::{install::Places, ipc, service::*, shell, store::Store, update::{self, Source, Updater}, win::*};
 use serde_json::Value;
 use std::os::windows::process::CommandExt;
 use std::{path::PathBuf, process::Command, sync::{mpsc::*, Arc}, thread::sleep, time::Duration};
@@ -17,18 +19,36 @@ fn main() {
 
     let name = ipc::name(&data);
     let class = ipc::window_class(&data);
+    // The new version opens by itself when the update is in place.
+    if update::is_updating(&data) { return; }
     if !shell::only_one(&class) { shell::activate(&class); return; }
     // Passed on to the background program when this window has to start it.
     let mut start = vec!["--background".to_string()];
     for n in ["--data", "--device"] { if let Some(v) = value(n) { start.extend([n.into(), v]); } }
     let mut line: Option<Sender<String>> = None;
+    let test = value("--test").map(PathBuf::from);
+    let mut places = test.as_deref().map_or_else(Places::real, Places::test);
+    let source = value("--updates").and_then(|u| Source::local(&u)).unwrap_or_else(Source::github);
+    let installed = Updater::is_installed(&places, &data);
+    places.data = data.clone(); // a copy with its own data folder leaves everything else alone
+    let updater = Arc::new(Updater::new(places, test, source, installed, env!("CARGO_PKG_VERSION")));
+    let updates = updater.clone();
     shell::run(shell::Spec {
         title: "mewtility", class: Box::leak(class.into_boxed_str()), page: PAGE, query: if has("--demo") { "?demo".into() } else { String::new() },
         size: (1360, 900), min: (760, 520), resizable: true, place: Some(data.join("window.txt")), data: data.join("window"), dev: has("--dev"), gpu: false,
+        rest: Some(value("--rest").and_then(|v| v.parse().ok()).unwrap_or(60_000)),
     }, move |window, msg| {
+        // The path comes before the body, so a long message is not searched to its end.
+        if msg.split(",\"b\":").next().is_some_and(|m| m.contains("\"p\":\"update\"")) {
+            let v: Value = serde_json::from_str(msg).unwrap_or_default();
+            let r = updates.answer(&v["b"], &(Arc::new(move |s| window.post(s)) as update::Say));
+            window.post(match r { Ok(r) => serde_json::json!({ "id": v["id"], "r": r }), Err(e) => serde_json::json!({ "id": v["id"], "e": e }) }.to_string());
+            return;
+        }
         let line = line.get_or_insert_with(|| { let (tx, rx) = channel(); let (n, s) = (name.clone(), start.clone()); std::thread::spawn(move || carry(window, rx, n, s)); tx });
         let _ = line.send(msg.into());
     });
+    updater.closed();
 }
 fn background(data: PathBuf, simulate: Option<String>) {
     let (tx, rx) = channel();

@@ -1,7 +1,7 @@
 //! One window with a frame of our own, showing one built-in page in Windows' own browser control.
 //! The page gets no network, no other pages, and nothing of the browser's own interface.
 use crate::win::Owned;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
@@ -28,7 +28,15 @@ const ARGS: &str = "--enable-features=NetworkServiceInProcess2 --disable-feature
     --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-first-run --renderer-process-limit=1";
 
 /// Without the graphics card the window needs about 75 MB less, and a page this simple draws no slower.
-const NO_GPU: &str = " --disable-gpu";
+/// Then nothing is left for a separate graphics process to do, and running it inside the browser's own saves
+/// another 10 MB. Lite mode runs the page's code without optimising it, which saves 4 to 8 MB. The page
+/// can clear up after itself with `gc` (see `clearUp` in web/store.js).
+const SMALL: &str = " --disable-gpu --in-process-gpu --js-flags=\"--lite-mode --expose-gc\"";
+const TIMER_CLOSE: usize = 1;
+const TIMER_SUSPEND: usize = 2;
+const TIMER_REST: usize = 3;
+const TIMER_TIDY: usize = 4;
+const TIMER_TIDIED: usize = 5;
 
 pub struct Spec {
     pub title: &'static str, pub class: &'static str, pub page: &'static [u8], pub query: String,
@@ -39,6 +47,9 @@ pub struct Spec {
     pub place: Option<PathBuf>, pub dev: bool,
     /// Draw with the graphics card. Worth its memory only for large moving pictures.
     pub gpu: bool,
+    /// Milliseconds after which a minimised window lets go of its page, if the page agrees. The page
+    /// is opened again when the window comes back.
+    pub rest: Option<u32>,
 }
 #[derive(Clone, Copy)]
 pub struct Handle(isize);
@@ -52,7 +63,12 @@ impl Handle {
     pub fn close(&self) { unsafe { let _ = PostMessageW(self.hwnd(), WM_BYE, WPARAM(0), LPARAM(0)); } }
 }
 type OnMessage = Box<dyn FnMut(Handle, &str)>;
-struct Shell { spec: Spec, controller: OnceCell<ICoreWebView2Controller>, web: OnceCell<ICoreWebView2>, on_message: RefCell<OnMessage>, waiting: RefCell<Vec<String>>, asleep: Cell<bool>, closing: Cell<bool>, brush: HBRUSH }
+struct Shell {
+    spec: Spec, controller: RefCell<Option<ICoreWebView2Controller>>, web: RefCell<Option<ICoreWebView2>>, on_message: RefCell<OnMessage>, create: CreateEnvironment, brush: HBRUSH,
+    /// Messages for a suspended page.
+    waiting: RefCell<Vec<String>>,
+    minimised: Cell<bool>, asleep: Cell<bool>, may_rest: Cell<bool>, opening: Cell<bool>, closing: Cell<bool>,
+}
 
 /// Brings an already open window forward. True if there was one.
 pub fn activate(class: &str) -> bool {
@@ -132,7 +148,10 @@ pub fn run(spec: Spec, on_message: impl FnMut(Handle, &str) + 'static) {
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), hbrBackground: brush, hIcon: icon(SM_CXICON), hIconSm: icon(SM_CXSMICON), ..Default::default()
         });
         let title = HSTRING::from(spec.title);
-        let shell: &'static Shell = Box::leak(Box::new(Shell { spec, controller: OnceCell::new(), web: OnceCell::new(), on_message: RefCell::new(Box::new(on_message)), waiting: RefCell::default(), asleep: Cell::new(false), closing: Cell::new(false), brush }));
+        let shell: &'static Shell = Box::leak(Box::new(Shell {
+            spec, controller: RefCell::default(), web: RefCell::default(), on_message: RefCell::new(Box::new(on_message)), create, brush, waiting: RefCell::default(),
+            minimised: Cell::default(), asleep: Cell::default(), may_rest: Cell::default(), opening: Cell::default(), closing: Cell::default(),
+        }));
         let style = if shell.spec.resizable { WS_OVERLAPPEDWINDOW } else { WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX };
         let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), &class, &title, style, CW_USEDEFAULT, CW_USEDEFAULT, 800, 600, None, None, module, Some((&raw const *shell).cast())) else { return };
         let (on, line, frame, round) = (BOOL(1), LINE, FRAME, DWMWCP_ROUND);
@@ -143,9 +162,20 @@ pub fn run(spec: Spec, on_message: impl FnMut(Handle, &str) + 'static) {
         set(DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast());
         place(hwnd, &shell.spec);
 
+        if !shell.open(hwnd) { return; }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
+    }
+}
+
+impl Shell {
+    fn web(&self) -> Option<ICoreWebView2> { self.web.borrow().clone() }
+    fn controller(&self) -> Option<ICoreWebView2Controller> { self.controller.borrow().clone() }
+    /// Starts the browser control. The page appears once it is ready. False if this PC has none.
+    unsafe fn open(&'static self, hwnd: HWND) -> bool {
         let options: ICoreWebView2EnvironmentOptions = {
             let o = CoreWebView2EnvironmentOptions::default();
-            o.set_additional_browser_arguments(format!("{ARGS}{}", if shell.spec.gpu { "" } else { NO_GPU }));
+            o.set_additional_browser_arguments(format!("{ARGS}{}", if self.spec.gpu { "" } else { SMALL }));
             o.set_enable_tracking_prevention(false);
             o.into()
         };
@@ -153,18 +183,17 @@ pub fn run(spec: Spec, on_message: impl FnMut(Handle, &str) + 'static) {
             let Some(env) = env else { missing_browser(); let _ = DestroyWindow(hwnd); return Ok(()) };
             let e = env.clone();
             env.CreateCoreWebView2Controller(hwnd, &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, c| {
-                if c.is_none_or(|c| shell.start(hwnd, &e, c).is_err()) { alert("mewtility", &format!("The window could not be drawn ({}).", hr.err().map_or(String::new(), |e| e.message()))); let _ = DestroyWindow(hwnd); }
+                self.opening.set(false);
+                if c.is_none_or(|c| self.start(hwnd, &e, c).is_err()) { alert("mewtility", &format!("The window could not be drawn ({}).", hr.err().map_or(String::new(), |e| e.message()))); let _ = DestroyWindow(hwnd); }
                 Ok(())
             })))
         }));
-        let data = HSTRING::from(shell.spec.data.as_os_str());
-        if create(PCWSTR::null(), PCWSTR(data.as_ptr()), options.as_raw(), done.as_raw()).is_err() { missing_browser(); return; }
-        let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
+        let data = HSTRING::from(self.spec.data.as_os_str());
+        self.opening.set(true);
+        let ok = (self.create)(PCWSTR::null(), PCWSTR(data.as_ptr()), options.as_raw(), done.as_raw()).is_ok();
+        if !ok { missing_browser(); }
+        ok
     }
-}
-
-impl Shell {
     unsafe fn start(&'static self, hwnd: HWND, env: &ICoreWebView2Environment, c: ICoreWebView2Controller) -> windows::core::Result<()> {
         let web = c.CoreWebView2()?;
         let mut token = Default::default();
@@ -215,33 +244,28 @@ impl Shell {
                 "min" => { let _ = ShowWindow(hwnd, SW_MINIMIZE); }
                 "max" => { let _ = PostMessageW(hwnd, WM_SYSCOMMAND, WPARAM(if IsZoomed(hwnd).as_bool() { SC_RESTORE } else { SC_MAXIMIZE } as usize), LPARAM(0)); }
                 "close" => { let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)); }
+                "rest" => self.may_rest.set(self.minimised.get()),
                 "bye" => { let _ = PostMessageW(hwnd, WM_BYE, WPARAM(0), LPARAM(0)); }
                 m => if let Ok(mut f) = self.on_message.try_borrow_mut() { f(Handle(hwnd.0 as isize), m) },
             }
             Ok(())
         })), &mut token)?;
-        let _ = self.controller.set(c);
-        let _ = self.web.set(web.clone());
+        *self.controller.borrow_mut() = Some(c);
+        *self.web.borrow_mut() = Some(web.clone());
+        self.minimised.set(false);
         self.fit(hwnd);
         web.Navigate(&HSTRING::from(format!("{HOST}{}", self.spec.query)))?;
         self.focus();
+        SetTimer(hwnd, TIMER_TIDY, 5000, None);
         Ok(())
     }
-    unsafe fn focus(&self) { if let Some(c) = self.controller.get() { let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); } }
+    unsafe fn focus(&self) { if let Some(c) = self.controller() { let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); } }
     /// The strip above the page belongs to the window, so its top edge can still be dragged to resize.
     unsafe fn strip(&self, hwnd: HWND) -> i32 { if self.spec.resizable && !IsZoomed(hwnd).as_bool() { GetDpiForWindow(hwnd) as i32 * 4 / 96 } else { 0 } }
-    unsafe fn fit(&self, hwnd: HWND) {
-        let Some(c) = self.controller.get() else { return };
+    unsafe fn fit(&'static self, hwnd: HWND) {
         let small = IsIconic(hwnd).as_bool();
-        if small != self.asleep.get() {
-            self.asleep.set(small);
-            let _ = c.SetIsVisible(!small);
-            if let Some(w) = self.web.get() {
-                if let Ok(w) = w.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(if small { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL }); }
-                if let Ok(w) = w.cast::<ICoreWebView2_3>() { let _ = if small { w.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())))) } else { w.Resume() }; }
-            }
-            if !small { for m in self.waiting.take() { self.tell(&m); } }
-        }
+        if small != self.minimised.replace(small) { if small { self.hide(hwnd) } else { self.show(hwnd) } }
+        let Some(c) = self.controller() else { return };
         if small { return; }
         let mut r = RECT::default();
         let _ = GetClientRect(hwnd, &mut r);
@@ -249,10 +273,59 @@ impl Shell {
         let _ = c.SetBounds(r);
         self.tell(&format!("{{\"window\":{{\"max\":{}}}}}", IsZoomed(hwnd).as_bool()));
     }
+    /// Hands memory the page is not using right now back to Windows: about half of what the window occupies.
+    /// The browser still has it reserved, and gets each part back when it needs it.
+    unsafe fn tidy(&self, hwnd: HWND) {
+        self.want_memory(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        SetTimer(hwnd, TIMER_TIDIED, 1000, None);
+    }
+    unsafe fn want_memory(&self, level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL) { if let Some(Ok(w)) = self.web().map(|w| w.cast::<ICoreWebView2_19>()) { let _ = w.SetMemoryUsageTargetLevel(level); } }
+    /// Minimised: the page saves what it has, is suspended, and after a while closed to free its memory.
+    unsafe fn hide(&self, hwnd: HWND) {
+        let Some(c) = self.controller() else { return };
+        self.tell("{\"resting\":true}");
+        let _ = c.SetIsVisible(false);
+        self.want_memory(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        SetTimer(hwnd, TIMER_SUSPEND, 800, None);
+        if let Some(ms) = self.spec.rest { SetTimer(hwnd, TIMER_REST, ms, None); }
+    }
+    unsafe fn suspend(&self) {
+        let Some(Ok(w)) = self.web().map(|w| w.cast::<ICoreWebView2_3>()) else { return };
+        self.asleep.set(true);
+        let _ = w.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+    }
+    unsafe fn wake(&self) {
+        if !self.asleep.replace(false) { return; }
+        if let Some(Ok(w)) = self.web().map(|w| w.cast::<ICoreWebView2_3>()) { let _ = w.Resume(); }
+        for m in self.waiting.take() { self.tell(&m); }
+    }
+    /// Ends the browser control and all its processes. `show` opens it again.
+    unsafe fn rest(&self) {
+        if self.closing.get() || !self.may_rest.get() { return; }
+        self.web.take();
+        if let Some(c) = self.controller.take() { let _ = c.Close(); }
+        self.asleep.set(false);
+        self.waiting.take();
+    }
+    unsafe fn show(&'static self, hwnd: HWND) {
+        for t in [TIMER_SUSPEND, TIMER_REST, TIMER_TIDY] { let _ = KillTimer(hwnd, t); }
+        self.may_rest.set(false);
+        let Some(c) = self.controller() else { if !self.opening.get() && !self.closing.get() { self.open(hwnd); } return };
+        let _ = c.SetIsVisible(true);
+        self.want_memory(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        self.wake();
+    }
     unsafe fn tell(&self, json: &str) {
-        // A sleeping page would be woken up by every message, so they wait until it is on screen again.
-        if self.asleep.get() { self.waiting.borrow_mut().push(json.into()); return; }
-        if let Some(w) = self.web.get() { let _ = w.PostWebMessageAsJson(&HSTRING::from(json)); }
+        // A suspended page would be woken up by every message, so they wait until it is on screen again.
+        // Only the newest state of the keyboard is worth keeping.
+        if self.asleep.get() {
+            const STATUS: &str = "{\"status\"";
+            let mut w = self.waiting.borrow_mut();
+            if json.starts_with(STATUS) { w.retain(|m| !m.starts_with(STATUS)); }
+            w.push(json.into());
+            return;
+        }
+        if let Some(w) = self.web() { let _ = w.PostWebMessageAsJson(&HSTRING::from(json)); }
     }
 }
 unsafe fn scale(hwnd: HWND, v: i32) -> i32 { v * GetDpiForWindow(hwnd) as i32 / 96 }
@@ -288,7 +361,7 @@ unsafe fn remember(hwnd: HWND, spec: &Spec) {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if msg == WM_NCCREATE { SetWindowLongPtrW(hwnd, GWLP_USERDATA, (*(l.0 as *const CREATESTRUCTW)).lpCreateParams as isize); }
-    let Some(shell) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Shell).as_ref() else { return DefWindowProcW(hwnd, msg, w, l) };
+    let Some(shell) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Shell).as_ref::<'static>() else { return DefWindowProcW(hwnd, msg, w, l) };
     match msg {
         WM_NCCALCSIZE if w.0 != 0 => {
             // Keep the sides and bottom that Windows gives a window, and take the title bar's room for the page.
@@ -324,28 +397,41 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             LRESULT(0)
         }
         WM_SIZE => { shell.fit(hwnd); LRESULT(0) }
-        WM_MOVE => { if let Some(c) = shell.controller.get() { let _ = c.NotifyParentWindowPositionChanged(); } LRESULT(0) }
+        WM_MOVE => { if let Some(c) = shell.controller() { let _ = c.NotifyParentWindowPositionChanged(); } LRESULT(0) }
         WM_DPICHANGED => {
             let r = &*(l.0 as *const RECT);
             let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             LRESULT(0)
         }
         WM_SETFOCUS => { shell.focus(); LRESULT(0) }
-        WM_ACTIVATE => { if w.0 & 0xffff != 0 && !IsIconic(hwnd).as_bool() { let _ = SetFocus(hwnd); } LRESULT(0) }
+        WM_ACTIVATE => {
+            if !IsIconic(hwnd).as_bool() { if w.0 & 0xffff != 0 { let _ = SetFocus(hwnd); } else { shell.tidy(hwnd); } }
+            LRESULT(0)
+        }
         WM_CLOSE => {
             // Hide at once, let the page save its last edits, then go. A page that hangs gets a second and a half.
             if !shell.closing.replace(true) {
                 remember(hwnd, &shell.spec);
                 let _ = ShowWindow(hwnd, SW_HIDE);
-                if shell.asleep.replace(false) { if let Some(Ok(w)) = shell.web.get().map(|w| w.cast::<ICoreWebView2_3>()) { let _ = w.Resume(); } }
+                shell.wake();
                 shell.tell("{\"closing\":true}");
-                SetTimer(hwnd, 1, if shell.web.get().is_some() { 1500 } else { 1 }, None);
+                SetTimer(hwnd, TIMER_CLOSE, if shell.web().is_some() { 1500 } else { 1 }, None);
             }
+            LRESULT(0)
+        }
+        WM_TIMER if w.0 == TIMER_SUSPEND || w.0 == TIMER_REST => {
+            let _ = KillTimer(hwnd, w.0);
+            if shell.minimised.get() { if w.0 == TIMER_REST { shell.rest() } else { shell.suspend() } }
+            LRESULT(0)
+        }
+        WM_TIMER if w.0 == TIMER_TIDY || w.0 == TIMER_TIDIED => {
+            let _ = KillTimer(hwnd, w.0);
+            if !shell.minimised.get() { if w.0 == TIMER_TIDY { shell.tidy(hwnd) } else { shell.want_memory(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL) } }
             LRESULT(0)
         }
         WM_ENDSESSION | WM_BYE | WM_TIMER => { let _ = DestroyWindow(hwnd); LRESULT(0) }
         WM_DESTROY => {
-            if let Some(c) = shell.controller.get() { let _ = c.Close(); }
+            if let Some(c) = shell.controller.take() { let _ = c.Close(); }
             let _ = DeleteObject(shell.brush);
             PostQuitMessage(0);
             LRESULT(0)

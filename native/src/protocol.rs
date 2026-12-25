@@ -15,8 +15,6 @@ pub const MAX_TRAVEL_KEYS: usize = 9;
 pub type Packet = [u8; FRAME];
 pub type Res<T> = Result<T, String>;
 
-const MODELS: [(&str, &str); 7] = [("11000000000f", "HERO 68 MINI"), ("110000000003", "HERO 68 HE"), ("110000000014", "HERO 68 AIR"), ("110000000015", "WIN 68 HE Ultra"),
-    ("11000000001a", "HERO 68 HE NEO"), ("120000000001", "HERO 68 HE wireless"), ("140000000003", "HERO 68 HE wireless")];
 const POLLING: [(u64, u8); 7] = [(1000, 0), (500, 1), (250, 2), (125, 3), (8000, 4), (4000, 5), (2000, 6)];
 const ADV: [&str; 6] = ["TGL", "MT", "DKS", "SOCD", "MPT", "END"];
 
@@ -26,8 +24,11 @@ pub fn switch_travel(kind: u8) -> f64 {
 pub fn checksum(p: &Packet) -> u8 { 255 - p[..FRAME - 1].iter().fold(REPORT_ID, |s, b| s.wrapping_add(*b)) }
 
 #[derive(Clone, Copy)]
-pub struct Opt { ty: u8, total: u8, index: u8, len: Option<u8>, timeout: u64, tries: u8 }
-const OPT: Opt = Opt { ty: 0, total: 1, index: 0, len: None, timeout: 500, tries: 3 };
+pub struct Opt { ty: u8, total: u8, index: u8, len: Option<u8>, timeout: u64, tries: u8, keyed: bool }
+const OPT: Opt = Opt { ty: 0, total: 1, index: 0, len: None, timeout: 500, tries: 3, keyed: false };
+/// For answers that start with the key asked about. A slow keyboard can answer a repeated question twice,
+/// and the second answer must not pass for the one to the next question.
+const KEYED: Opt = Opt { keyed: true, ..OPT };
 const WRITE: Opt = Opt { timeout: 1000, ..OPT };
 
 pub fn frame(cmd: u8, sub: u8, data: &[u8], o: Opt) -> Packet {
@@ -120,7 +121,7 @@ impl Keyboard {
             let end = Instant::now() + Duration::from_millis(o.timeout);
             loop {
                 let left = end.saturating_duration_since(Instant::now());
-                match self.pipe.recv(left)? { Some(r) if matches(p, &r) => return Ok(r), Some(_) => {} None => break }
+                match self.pipe.recv(left)? { Some(r) if matches(p, &r) && (!o.keyed || r[6..8] == p[6..8]) => return Ok(r), Some(_) => {} None => break }
             }
         }
         Err(format!("The keyboard did not answer command 0x{:x}", p[0]))
@@ -138,7 +139,7 @@ impl Keyboard {
         let ap = self.ask(0x82, 8, &[], OPT)?[0];
         let bits = self.ask(0x82, 4, &[], OPT)?[1];
         self.unit = [ap, rt, 10].into_iter().find(|v| *v > 0).unwrap() as f64 / 1000.0;
-        self.model = MODELS.iter().find(|m| m.0 == id).map(|m| m.1);
+        self.model = crate::models::MODELS.iter().find(|m| m.0 == id).map(|m| m.1);
         self.identity = json!({
             "id": id, "model": self.model.unwrap_or("Unknown keyboard"), "supported": self.model.is_some(), "firmware": format!("{:02x}{:02x}", fw[1], fw[0]), "unit": self.unit,
             "advanced": ADV.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|a| *a.1).collect::<Vec<_>>(),
@@ -152,7 +153,7 @@ impl Keyboard {
     fn records<T>(&mut self, cmd: u8, sub: u8, ps: &[u16], per: usize, size: usize, decode: impl Fn(&[u8]) -> T) -> Res<Table<T>> {
         let mut out = Table::new();
         for part in ps.chunks(per) {
-            let d = self.ask(cmd, sub, &flat(part), OPT)?;
+            let d = self.ask(cmd, sub, &flat(part), KEYED)?;
             for (p, r) in part.iter().zip(d.chunks(size)) {
                 if rd16(r, 0) != *p { return Err("The keyboard answered for a different key".into()); }
                 out.insert(*p, decode(r));

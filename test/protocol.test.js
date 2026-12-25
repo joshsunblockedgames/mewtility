@@ -4,6 +4,7 @@ import { Keyboard, Link, frame, checksum, assertSafe, encodeAdvanced, decodeAdva
 import { SimulatedKeyboard } from '../core/simulator.js';
 import { newProfile, toSlot, fromSlot, validAdvanced } from '../core/profile.js';
 import { POSITIONS, pos } from '../core/layout.js';
+import { slowKeyboard } from './native.js';
 
 const setup = async (opt) => { const sim = new SimulatedKeyboard(opt); const kb = new Keyboard(new Link(sim)); await kb.identify(); return { sim, kb }; };
 
@@ -32,6 +33,15 @@ test('the simulator restarts on an oversized travel request, like the real one',
   const { sim } = await setup();
   await sim.send(frame(0x98, 1, POSITIONS.slice(0, 10).flatMap(p => [0, p])));
   assert.equal(sim.crashed, true);
+});
+
+test('late answers to a repeated question are not taken for the next one', async () => {
+  const sim = slowKeyboard();
+  const kb = new Keyboard(new Link(sim));
+  await kb.identify();
+  const right = await kb.getTypes();
+  sim.slow = 4;
+  assert.deepEqual(await kb.getTypes(), right);
 });
 
 test('identifies the keyboard, and refuses to write to an unknown one', async () => {

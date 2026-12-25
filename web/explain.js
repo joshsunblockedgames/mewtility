@@ -199,7 +199,7 @@ function reports() {
   return { outputs: [['Key pressed', during(at, 1.01)], ['1000 Hz', rate(1)], ['8000 Hz', rate(0.125), 1]], span: '4 milliseconds' };
 }
 
-const COLORS = ['var(--accent)', '#63a4ff'];
+const COLORS = ['var(--ink)', '#63a4ff'];
 const [W, LEFT, TOP, H, BAR] = [560, 128, 14, 150, 26];
 const runs = on => { const out = []; for (let i = 0; i < N; i++) if (on[i] && !on[i - 1]) { let j = i; while (j < N && on[j]) j++; out.push([i, j]); } return out; };
 function Figure({ topic, name, id }) {
@@ -235,12 +235,12 @@ function Figure({ topic, name, id }) {
 }
 
 // ---------- on the page ----------
-/** A small button that opens the explanation. */
-export const Explain = ({ id }) => html`<button type="button" class="explain" aria-label=${`Explain ${TOPICS[id].title}`} onClick=${e => { e.preventDefault(); touch({ explain: id }); }}><${Icon} n="help" s="16" /><span>Explain</span></button>`;
+/** A question mark that opens the explanation. */
+export const Explain = ({ id }) => html`<button type="button" class="explain" title=${`Explain ${TOPICS[id].title}`} aria-label=${`Explain ${TOPICS[id].title}`} onClick=${e => { e.preventDefault(); touch({ explain: id }); }}><${Icon} n="help" s="18" /></button>`;
 export function Explanation() {
   const { explain: id } = useStore();
   const ref = useRef();
-  useLayoutEffect(() => { if (id) { ref.current.showModal(); ref.current.querySelector('.yellow').focus(); } }, [id]);
+  useLayoutEffect(() => { if (id) { ref.current.showModal(); ref.current.querySelector('.primary').focus(); } }, [id]);
   if (!id) return null;
   const t = TOPICS[id];
   const k = [...S.sel][0];
@@ -250,7 +250,7 @@ export function Explanation() {
     ${t.figure && html`<${Figure} topic=${t} name=${t.title} id=${id} />`}
     ${k !== undefined && (id === 'actuation' || id === 'rapid') && html`<p class="drawn">Drawn with the settings of your ${BY_POS.get(k).label} key.</p>`}
     <dl><dt>What it does</dt><dd>${t.what}</dd><dt>When to use it</dt><dd>${t.when}</dd><dt>Where to start</dt><dd>${t.start}</dd></dl>
-    ${t.warn && html`<${Note} warn>${t.warn}<//>`}<footer><${Button} kind="yellow" onClick=${close}>Close<//></footer></div></dialog>`;
+    ${t.warn && html`<${Note} warn>${t.warn}<//>`}<footer><${Button} kind="primary" onClick=${close}>Close<//></footer></div></dialog>`;
 }
 /** Every explanation in one place, for the Help page. */
 export const AllTopics = () => html`${[...new Set(Object.values(TOPICS).map(t => t.group))].map(g => html`<h4>${g}</h4><div class="chips">${Object.entries(TOPICS).filter(([, t]) => t.group === g).map(([id, t]) => html`<button type="button" onClick=${() => touch({ explain: id })}>${t.title}</button>`)}</div>`)}`;
