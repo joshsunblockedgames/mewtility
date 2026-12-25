@@ -5,10 +5,7 @@
 The first public release of mewtility, an unofficial driver for the AULA HERO 68 MINI.
 
 > [!WARNING]
-> Nobody has tried it on a real HERO 68 MINI yet, only on a simulated one. It backs up your keyboard
-> before its first write. Start with one small change, as described under
-> [First time with your keyboard](https://github.com/joshsunblockedgames/mewtility#first-time-with-your-keyboard),
-> and [open an issue](https://github.com/joshsunblockedgames/mewtility/issues) to say what worked.
+> Nobody has tried it on a real HERO 68 MINI yet, only on a simulated one. It backs up your keyboard before its first write. Start with one small change, as described under [First time with your keyboard](https://github.com/joshsunblockedgames/mewtility#first-time-with-your-keyboard), and [open an issue](https://github.com/joshsunblockedgames/mewtility/issues) to say what worked.
 
 **Which file do you need?**
 
